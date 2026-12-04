@@ -124,9 +124,11 @@ export const createWindowLinker = (deps: {
             window === undefined
               ? { document: null, url: null }
               : await readWindowOrigin({
+                  appPath: window.owner.path,
                   knownUrl: "url" in window ? (window.url ?? null) : null,
                   pid: window.owner.processId,
                   title,
+                  windowId: unsigned(window.id),
                 });
 
           const png = source?.thumbnail.toPNG();

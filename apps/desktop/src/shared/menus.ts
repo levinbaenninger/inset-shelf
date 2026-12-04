@@ -61,6 +61,8 @@ export type MenuChoice =
   | { readonly kind: "open"; readonly id: ItemId }
   /** Opens the page or desktop app an item came from. */
   | { readonly kind: "openSource"; readonly id: ItemId }
+  /** The window picker, adding to this item (Windows, where there is no Item menu). */
+  | { readonly kind: "linkWindow"; readonly id: ItemId }
   | {
       readonly kind: "setColor";
       readonly id: ItemId;
@@ -122,9 +124,10 @@ const keyOf = (
 /**
  * The ⋯ at the top of the shelf, and a right-click on empty space: start a
  * section, open Settings, open the docs. Without a menu bar (`windowMenu`, on
- * Windows) it also holds what the Window and Help menus would: Float on Top
- * and the tutorial. A window link (+, ⇧⌘L) and Keyboard Shortcuts (⌘/, the
- * Help menu, the tray) have their own ways in.
+ * Windows) it also holds what the File, Window and Help menus would: New
+ * Window Link, Float on Top and the tutorial. On macOS a window link (+, ⇧⌘L,
+ * File) and Keyboard Shortcuts (⌘/, the Help menu, the tray) have their own
+ * ways in.
  */
 export const shelfMenu = (
   windowMenu: { readonly floatOnTop: boolean } | null = null,
@@ -137,6 +140,17 @@ export const shelfMenu = (
     kind: "choice",
     label: "New Section",
   },
+  ...(windowMenu === null
+    ? []
+    : [
+        {
+          ...keyOf(keys, "newWindowLink"),
+          choice: { kind: "newWindowLink" },
+          enabled: true,
+          kind: "choice",
+          label: "New Window Link…",
+        } as const,
+      ]),
   SEPARATOR,
   {
     ...keyOf(keys, "openArchive"),
@@ -423,6 +437,17 @@ export const itemMenu = (
     kind: "choice",
     label: item.done ? "Uncheck" : "Check Off",
   },
+  // macOS has it in the Item menu; Windows has no menu bar.
+  ...(mac
+    ? []
+    : [
+        {
+          choice: { id: item.id, kind: "linkWindow" },
+          enabled: true,
+          kind: "choice",
+          label: "Link Window…",
+        } satisfies MenuEntry,
+      ]),
   ...moveTo(item, doc),
   SEPARATOR,
   { current: tagOf(item), id: item.id, kind: "colors", label: "Colour" },

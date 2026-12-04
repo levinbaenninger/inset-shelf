@@ -5,10 +5,21 @@ description: Keep a set of open windows with an item, and bring them all back.
 
 A window link keeps a set of windows with an item, in order, so you can come back to all of them at once.
 
-- **File > New Window Link…** (`⇧⌘L`, or **+** in the note field) opens a picker with the open windows. Pick the windows you want to keep together. Their names fill in the new item's words, ready for you to edit.
-- **Link Window…** in an item's **Details > Add** menu adds windows to that item.
+- **File > New Window Link…** (`⇧⌘L`, or **+** in the note field) opens a picker with the open windows. Pick the windows you want to keep together. Their names fill in the new item's words, ready for you to edit. On Windows, which has no menu bar, it's in the shelf's **⋯** menu too, and `Ctrl+Shift+L` opens it.
+- **Link Window…** adds windows to an item. Find it in the item's **Details > Add** menu, under **Item** in the menu bar on macOS, or in the item's right-click menu on Windows.
 
-Each window keeps what the picker could read, such as a picture, app, page, or file. In Details, use **Open page**, **Show in Finder** (**Show in Explorer** on Windows), or **Bring app forward** as available. On Windows, an app's window offers **Show in Explorer**, which shows the app's file, or **Open app** when the shelf doesn't know the file. If there are several windows, **Reopen all** runs the open action for each one.
+Each window keeps what the picker could read, such as a picture, app, page, or file. In Details, click a window, or its arrow, to reopen it.
+
+On macOS that opens its page, shows its file with **Show in Finder**, or uses **Bring app forward**, whichever the picker could read.
+
+On Windows, reopening tries these in order:
+
+1. If the window is still open (same app and title), it comes to the front. When two open windows look alike, the shelf can't tell them apart and goes on to the next step.
+2. If it showed a web page, the page opens in your default browser. The address is read from the browser when you link the window. If the browser hides whether the page is `http` or `https`, no page is kept.
+3. If it showed a file, such as a PDF in the browser or a document its app was opened with, **Show in Explorer** selects that file.
+4. Otherwise **Show in Explorer** shows the app's own file, which is never run. A window whose app file couldn't be read has no reopen action.
+
+The button names what happens when the window is closed, so a browser window still says **Open page** even though an open one just comes to the front. If there are several windows, **Reopen all** reopens each one in turn.
 
 Click the window's description or **+ Description** to edit it. `Return` keeps the change and `Esc` restores the previous text. `⌘Z` restores a window link you removed in Details.
 

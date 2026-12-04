@@ -849,14 +849,19 @@ const WindowRow = ({
   return (
     <li className="group/window relative flex flex-col gap-1">
       <div className="flex min-w-0 items-center gap-2.5 px-1.5 pt-1.5">
-        <button
-          aria-label={`${reopen}: ${name}`}
-          className="focus-visible:ring-ring/50 shrink-0 rounded-md outline-none hover:opacity-85 focus-visible:ring-3"
-          onClick={onReopen}
-          type="button"
-        >
+        {/* A window with nothing to reopen is only a picture: no button that does nothing. */}
+        {reopen === null ? (
           <WindowThumb className="h-9 w-14" window={window} />
-        </button>
+        ) : (
+          <button
+            aria-label={`${reopen}: ${name}`}
+            className="focus-visible:ring-ring/50 shrink-0 rounded-md outline-none hover:opacity-85 focus-visible:ring-3"
+            onClick={onReopen}
+            type="button"
+          >
+            <WindowThumb className="h-9 w-14" window={window} />
+          </button>
+        )}
         {/* The name ends where the actions begin. */}
         <div className="flex min-w-0 flex-1 flex-col pr-17">
           <Truncated
@@ -871,19 +876,21 @@ const WindowRow = ({
       </div>
       {/* Quiet at rest, so they are seen without competing with the name, yet at 3:1 or more; full on hover, or while the keyboard or a menu is on them. */}
       <div className="absolute top-1.5 right-1.5 flex h-9 items-center gap-0.5 opacity-55 transition-opacity group-focus-within/window:opacity-100 group-hover/window:opacity-100 has-[[data-state=open]]:opacity-100">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              aria-label={reopen}
-              onClick={onReopen}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <HugeiconsIcon icon={ArrowUpRight01Icon} />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="left">{reopen}</TooltipContent>
-        </Tooltip>
+        {reopen === null ? null : (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                aria-label={reopen}
+                onClick={onReopen}
+                size="icon-sm"
+                variant="ghost"
+              >
+                <HugeiconsIcon icon={ArrowUpRight01Icon} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="left">{reopen}</TooltipContent>
+          </Tooltip>
+        )}
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <Button

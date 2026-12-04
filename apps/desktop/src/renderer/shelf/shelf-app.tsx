@@ -286,6 +286,7 @@ const ITEM_CHOICES = new Set<MenuChoice["kind"]>([
   "copySource",
   "open",
   "openSource",
+  "linkWindow",
   "setColor",
   "edit",
   "toggleDone",
@@ -305,6 +306,7 @@ type ItemChoice = Extract<
       | "copySource"
       | "open"
       | "openSource"
+      | "linkWindow"
       | "setColor"
       | "edit"
       | "toggleDone"
@@ -1672,6 +1674,11 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
 
       case "openSource": {
         api.openLink({ id: choice.id });
+        break;
+      }
+
+      case "linkWindow": {
+        api.linkWindows(choice.id);
         break;
       }
 

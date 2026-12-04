@@ -286,6 +286,7 @@ import {
   hardenEveryWebContents,
   secureSession,
 } from "./window-security";
+import { bringLinkedWindowForward } from "./windows-window";
 
 const PRODUCT_NAME = "Inset Shelf";
 
@@ -533,12 +534,18 @@ const heldMenuTemplate = (
 /**
  * Reopens a linked window: its page in the browser, its file revealed in
  * Finder or Explorer (never opened, so a script or app document cannot run),
- * else its app brought forward. Every target was read by main when the
- * window was linked, never sent by a page, and is checked again here.
+ * else its app brought forward. On Windows a window that is still open is
+ * brought to the front first, and the app's file is shown, never run. Every
+ * target was read by main when the window was linked, never sent by a page,
+ * and is checked again here.
  */
-const reopenWindow = (window: WindowRef): void => {
+const reopenWindow = async (window: WindowRef): Promise<void> => {
+  if (!isMac && (await bringLinkedWindowForward(window))) {
+    return;
+  }
+
   if (window.url !== null && /^https?:\/\//u.test(window.url)) {
-    void shell.openExternal(window.url);
+    await shell.openExternal(window.url);
 
     return;
   }
@@ -3720,13 +3727,21 @@ const start = async (): Promise<void> => {
     readonly id: ItemId;
     readonly windowId?: WindowRef["id"];
   }): void => {
-    const windows = controller.item(id)?.windows ?? [];
+    const windows = (controller.item(id)?.windows ?? []).filter(
+      (window) => windowId === undefined || window.id === windowId
+    );
 
-    for (const window of windows) {
-      if (windowId === undefined || window.id === windowId) {
-        reopenWindow(window);
+    // One after another, so each window comes forward in turn and the last stays in front.
+    void (async () => {
+      for (const window of windows) {
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- in order, on purpose
+          await reopenWindow(window);
+        } catch {
+          // A page or folder that didn't open leaves the rest to try.
+        }
       }
-    }
+    })();
   };
 
   const runNativeEdit = (

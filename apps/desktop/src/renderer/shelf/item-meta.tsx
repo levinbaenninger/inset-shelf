@@ -22,6 +22,7 @@ import {
 import type { DueBucket } from "@shared/due";
 import { insetUrl } from "@shared/inset-url";
 import type { Pin, ShelfItem, Step, WindowRef } from "@shared/shelf";
+import { reopenLabel as sharedReopenLabel } from "@shared/window-reopen";
 import { windowName } from "@shared/window-title";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
@@ -298,27 +299,9 @@ export const PinLegend = ({
   </ol>
 );
 
-/**
- * Says what reopening a window does: it opens its page, or shows its file in Finder or Explorer, when it
- * knows one. Elsewhere than macOS starting the app opens a new window of
- * it, so it says so.
- */
-export const reopenLabel = (window: WindowRef): string => {
-  if (window.url !== null) {
-    return "Open page";
-  }
-
-  if (window.document !== null) {
-    return isMac ? "Show in Finder" : "Show in Explorer";
-  }
-
-  if (isMac) {
-    return "Bring app forward";
-  }
-
-  // On Windows the app's file is shown, never run (reopenWindow in src/main/index.ts).
-  return window.appPath === null ? "Open app" : "Show in Explorer";
-};
+/** What reopening a window does, as its button says; null where it would do nothing (src/shared/window-reopen.ts). */
+export const reopenLabel = (window: WindowRef): string | null =>
+  sharedReopenLabel(window, isMac);
 
 /** A linked window's picture, or its app's initial where there is none. */
 export const WindowThumb = ({
@@ -404,30 +387,45 @@ export const WindowStrip = ({
         "--thumb-width": `${WINDOW_STRIP.thumb.width}px`,
       }}
     >
-      {windows.slice(0, shown).map((window) => (
-        <li key={window.id}>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                aria-label={`${reopenLabel(window)}: ${windowName(window)}`}
-                className="focus-visible:ring-ring/50 block rounded-md outline-none hover:opacity-85 focus-visible:ring-3"
-                onClick={() => {
-                  onReopen(window);
-                }}
-                type="button"
-              >
-                <WindowThumb
-                  className="h-(--thumb-height) w-(--thumb-width)"
-                  window={window}
-                />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              {reopenLabel(window)} · {windowName(window)}
-            </TooltipContent>
-          </Tooltip>
-        </li>
-      ))}
+      {windows.slice(0, shown).map((window) => {
+        const reopen = reopenLabel(window);
+
+        const thumb = (
+          <WindowThumb
+            className="h-(--thumb-height) w-(--thumb-width)"
+            window={window}
+          />
+        );
+
+        return (
+          <li key={window.id}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                {/* A window with nothing to reopen is only a picture: no button that does nothing. */}
+                {reopen === null ? (
+                  <span className="block rounded-md">{thumb}</span>
+                ) : (
+                  <button
+                    aria-label={`${reopen}: ${windowName(window)}`}
+                    className="focus-visible:ring-ring/50 block rounded-md outline-none hover:opacity-85 focus-visible:ring-3"
+                    onClick={() => {
+                      onReopen(window);
+                    }}
+                    type="button"
+                  >
+                    {thumb}
+                  </button>
+                )}
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {reopen === null
+                  ? windowName(window)
+                  : `${reopen} · ${windowName(window)}`}
+              </TooltipContent>
+            </Tooltip>
+          </li>
+        );
+      })}
       {more === 0 ? null : (
         // The room the count of windows that fit left for it.
         <li className="w-(--more)">

@@ -76,11 +76,12 @@ describe(shelfMenu, () => {
     ]);
   });
 
-  it("holds Float on Top and the tutorial too where there is no menu bar", () => {
+  it("holds New Window Link, Float on Top and the tutorial too where there is no menu bar", () => {
     const entries = shelfMenu({ floatOnTop: true });
 
     expect(labels(entries)).toStrictEqual([
       "New Section",
+      "New Window Link…",
       "---",
       "Archive",
       "---",
@@ -93,7 +94,11 @@ describe(shelfMenu, () => {
       "Changelog",
       "Help",
     ]);
-    expect(entries[4]).toMatchObject({
+    expect(entries[1]).toMatchObject({
+      accelerator: "Shift+CommandOrControl+L",
+      choice: { kind: "newWindowLink" },
+    });
+    expect(entries[5]).toMatchObject({
       checked: true,
       choice: { kind: "setFloatOnTop", on: false },
     });
@@ -103,6 +108,22 @@ describe(shelfMenu, () => {
     for (const entries of [shelfMenu(), shelfMenu({ floatOnTop: false })]) {
       expect(entries.at(-1)).toMatchObject({ choice: { kind: "openHelp" } });
     }
+  });
+});
+
+describe("Link Window in an item's menu", () => {
+  const item = image;
+
+  it("is offered on Windows, which has no Item menu", () => {
+    expect(
+      itemMenu(item, doc, false).find(
+        (entry) => entry.kind === "choice" && entry.label === "Link Window…"
+      )
+    ).toMatchObject({ choice: { id: item.id, kind: "linkWindow" } });
+  });
+
+  it("stays in the Item menu on macOS", () => {
+    expect(labels(itemMenu(item, doc, true))).not.toContain("Link Window…");
   });
 });
 

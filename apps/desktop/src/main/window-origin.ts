@@ -4,6 +4,7 @@ import { systemPreferences } from "electron";
 import { z } from "zod";
 
 import { AX_PRELUDE, runAutomation } from "./page-address";
+import { readWindowsOrigin } from "./windows-window";
 
 /**
  * Reads the file (AXDocument) and the web page (the first AXWebArea's AXURL)
@@ -130,16 +131,36 @@ export interface WindowOrigin {
 
 const NONE: WindowOrigin = { document: null, url: null };
 
-/** The page or file a window shows, on macOS with Accessibility; nothing elsewhere or without it. */
+/**
+ * The page or file a window shows: on macOS from its accessibility tree,
+ * with Accessibility; on Windows from a browser's address bar and the
+ * file its app was opened with (src/main/windows-window.ts). Nothing
+ * elsewhere or without them.
+ */
 export const readWindowOrigin = async (window: {
   readonly pid: number;
   readonly title: string | null;
   readonly knownUrl: string | null;
+  /** The window's HWND on Windows, unsigned; null where it isn't known. */
+  readonly windowId?: number | null;
+  /** The executable the window's process runs, on Windows. */
+  readonly appPath?: string | null;
 }): Promise<WindowOrigin> => {
   const known = webPage(window.knownUrl);
 
   if (known !== null) {
     return { document: null, url: known };
+  }
+
+  if (process.platform === "win32") {
+    return window.windowId === undefined || window.windowId === null
+      ? NONE
+      : await readWindowsOrigin({
+          appPath: window.appPath ?? null,
+          hwnd: window.windowId,
+          pid: window.pid,
+          title: window.title,
+        });
   }
 
   if (
