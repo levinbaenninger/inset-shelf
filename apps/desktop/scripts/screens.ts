@@ -2530,16 +2530,38 @@ const menuOwnershipCheck = async (page: Page): Promise<string | null> => {
             run: pressing(`Alt+${mod}+c`),
             sends: [{ arg: b, call: "copyDetails" }],
           },
-          // Return and Space choose the highlighted entry, for B.
+          // Return and Space choose the highlighted entry, for B. Copy opens its list first, as "Move to" does.
           {
-            name: "↓ and Space on Copy",
-            run: onEntry("Copy", "Space"),
+            name: "→ on Copy, then ↓ and Space on Copy",
+            run: async (on) => {
+              await onEntry("Copy", "ArrowRight")(on);
+              await onEntry("Copy", "Space")(on);
+            },
             sends: [{ arg: b, call: "copy" }],
           },
           {
-            name: "↓ and Return on Copy",
-            run: onEntry("Copy", "Enter"),
+            name: "Return on Copy, then ↓ and Return on Copy",
+            run: async (on) => {
+              await onEntry("Copy", "Enter")(on);
+              await onEntry("Copy", "Enter")(on);
+            },
             sends: [{ arg: b, call: "copy" }],
+          },
+          {
+            name: "Space on Copy with Details in Copy's list",
+            run: async (on) => {
+              await onEntry("Copy", "ArrowRight")(on);
+              await onEntry("Copy with Details", "Space")(on);
+            },
+            sends: [{ arg: b, call: "copyDetails" }],
+          },
+          {
+            name: `Alt+${mod}+C on Copy's list`,
+            run: async (on) => {
+              await onEntry("Copy", "ArrowRight")(on);
+              await on.keyboard.press(`Alt+${mod}+c`);
+            },
+            sends: [{ arg: b, call: "copyDetails" }],
           },
           {
             name: "Space on Check Off",
@@ -2982,6 +3004,14 @@ const clickEntry = (name: string) => async (on: Page) => {
     .first()
     .click();
 };
+
+/** A step that clicks an item menu's Copy, which shows its list of formats in place, then runs `inList` there. */
+const inCopyList =
+  (inList: (on: Page) => Promise<void>) => async (on: Page) => {
+    await on.getByRole("menuitem", { exact: true, name: "Copy" }).click();
+    await on.getByRole("menuitem", { name: "Back" }).waitFor();
+    await inList(on);
+  };
 
 /** Picks A and C, with ⇧-click, as ⌃-click is a right-click on a Mac. */
 const pickAAndC = async (page: Page): Promise<void> => {
@@ -3720,13 +3750,13 @@ const copyNotMadeCheck = async (
       call: "copy",
       name: "Copy in B's menu",
       open: openAThenMenuOnB,
-      run: clickEntry("Copy"),
+      run: inCopyList(clickEntry("Copy")),
     },
     {
       call: "copyWithLink",
       name: "Copy with Link in B's menu",
       open: openAThenMenuOnB,
-      run: clickEntry("Copy with Link"),
+      run: inCopyList(clickEntry("Copy with Link")),
     },
     {
       call: "copy",
@@ -19205,12 +19235,50 @@ const SCENES: readonly Scene[] = [
         .locator("button:not([role=checkbox])")
         .first()
         .click({ button: "right" });
-      await page
-        .getByRole("menuitem", { name: /^Copy with Details/u })
-        .waitFor();
+      await page.getByRole("menuitem", { name: "Custom Colour…" }).waitFor();
+    },
+    check: async (page) => {
+      const copies = await page
+        .getByRole("menuitem", { name: /^Copy/u })
+        .allTextContents();
+
+      return isDeepStrictEqual(copies, ["Copy"])
+        ? null
+        : `the item menu lists ${JSON.stringify(copies)}, not one Copy`;
     },
     data: { view: shelfView() },
     name: "shelf-item-menu",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // Copy's list: plain Copy first, with its key, then each format the item has.
+    act: async (page) => {
+      await openItemMenu(page, 10);
+      await inCopyList(async () => {
+        // The list is open.
+      })(page);
+    },
+    check: async (page) => {
+      const copies = await page
+        .getByRole("menuitem", { name: /^Copy/u })
+        .evaluateAll((entries) =>
+          entries.map(
+            (entry) => entry.querySelector("span.truncate")?.textContent ?? ""
+          )
+        );
+
+      return isDeepStrictEqual(copies, [
+        "Copy",
+        "Copy with Details",
+        "Copy with Link",
+        "Copy Source",
+      ])
+        ? null
+        : `Copy's list shows ${JSON.stringify(copies)}`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-item-menu-copy",
     page: "shelf",
     platforms: ["macos", "windows"],
   },

@@ -317,6 +317,35 @@ const copyDetails = (
       ]
     : [];
 
+/**
+ * Copy in an item's menu. Plain Copy alone where the item has no other
+ * format; else one Copy entry whose list starts with plain Copy, then each
+ * format the item has, so the menu stays short to scan.
+ */
+const copy = (
+  item: ShelfItem,
+  keys: ShortcutMap,
+  editors: readonly CodeEditor[]
+): MenuEntry => {
+  const plain: MenuEntry = {
+    accelerator: "CommandOrControl+C",
+    choice: { id: item.id, kind: "copy" },
+    enabled: true,
+    kind: "choice",
+    label: "Copy",
+  };
+
+  const formats = [
+    ...copyDetails(item, keys, editors),
+    ...copyWithLink(item),
+    ...copySource(item),
+  ];
+
+  return formats.length === 0
+    ? plain
+    : { entries: [plain, ...formats], kind: "group", label: "Copy" };
+};
+
 /** What ⌘O on an item from `app` says it does: a code file opens in its editor or is shown in its folder. */
 const openLabel = (
   item: ShelfItem,
@@ -388,16 +417,7 @@ export const itemMenu = (
   /** Whether main looks up a ChatGPT thread by its title: the setting, off until the user turns it on. */
   chatLookups = false
 ): readonly MenuEntry[] => [
-  {
-    accelerator: "CommandOrControl+C",
-    choice: { id: item.id, kind: "copy" },
-    enabled: true,
-    kind: "choice",
-    label: "Copy",
-  },
-  ...copyDetails(item, keys, editors),
-  ...copyWithLink(item),
-  ...copySource(item),
+  copy(item, keys, editors),
   SEPARATOR,
   ...(place === "details"
     ? []
@@ -617,10 +637,25 @@ export const shelfMenuKeys = (keys: ShortcutMap): readonly MenuKey[] =>
     return accelerator === null ? [] : [{ accelerator, choice }];
   });
 
+/** The entries that show a key, those inside a group such as Copy's list included. */
+const shownKeys = (entries: readonly MenuEntry[]): readonly MenuKey[] =>
+  entries.flatMap((entry): readonly MenuKey[] => {
+    if (entry.kind === "group") {
+      return shownKeys(entry.entries);
+    }
+
+    return entry.kind === "choice" &&
+      entry.enabled &&
+      entry.accelerator !== undefined
+      ? [{ accelerator: entry.accelerator, choice: entry.choice }]
+      : [];
+  });
+
 /**
  * The choice a key press runs while a menu is open: the entry that shows
  * that key, for the item the menu belongs to, whichever entry is
- * highlighted, or else one of the menu's unseen `keys`. A held key acts once.
+ * highlighted and whether or not its group is open, or else one of the
+ * menu's unseen `keys`. A held key acts once.
  */
 export const menuChoiceForKey = (
   entries: readonly MenuEntry[],
@@ -632,14 +667,8 @@ export const menuChoiceForKey = (
     return null;
   }
 
-  const shown = entries.flatMap((entry) =>
-    entry.kind === "choice" && entry.enabled && entry.accelerator !== undefined
-      ? [{ accelerator: entry.accelerator, choice: entry.choice }]
-      : []
-  );
-
   return (
-    [...shown, ...keys].find((key) =>
+    [...shownKeys(entries), ...keys].find((key) =>
       pressesAccelerator(press, key.accelerator, mac)
     )?.choice ?? null
   );

@@ -289,7 +289,7 @@ const ColorPage = ({
 };
 
 /**
- * A menu's entries. A group (the sections to move to) is one entry that
+ * A menu's entries. A group (Copy's formats, the sections to move to) is one entry that
  * turns the menu into its list, since a submenu has no room beside the shelf.
  */
 const Entries = ({
