@@ -35,7 +35,7 @@ const commits: readonly Commit[] = [
   commit("build(deps): bump electron (#52)"),
 ];
 
-const whatsNew = (mac: boolean): readonly ReleaseNotes[] => [
+const changelog = (mac: boolean): readonly ReleaseNotes[] => [
   {
     changes: [
       {
@@ -69,7 +69,7 @@ const stable = (version = "0.3.1"): string =>
     repoUrl,
     since: "v0.3.0",
     version,
-    whatsNew,
+    changelog,
   });
 
 describe(releaseNotes, () => {
@@ -170,7 +170,7 @@ describe(releaseNotes, () => {
       repoUrl,
       since: "v0.2.0",
       version: "0.3.1",
-      whatsNew,
+      changelog,
     });
 
     expect(notes).toContain(

@@ -93,6 +93,32 @@ export const groupReleaseChanges = (
     return of.length === 0 ? [] : [{ ...each, changes: of }];
   });
 
+/** What capReleaseChanges keeps, and how many changes it left out. */
+export interface CappedReleaseChanges {
+  readonly shown: readonly ReleaseChangeGroup[];
+  readonly hidden: number;
+}
+
+/** The first `limit` changes of the groups, in order, and how many were left out. */
+export const capReleaseChanges = (
+  groups: readonly ReleaseChangeGroup[],
+  limit: number
+): CappedReleaseChanges => {
+  let left = limit;
+
+  const shown = groups.flatMap((group) => {
+    const changes = group.changes.slice(0, Math.max(left, 0));
+
+    left -= changes.length;
+
+    return changes.length === 0 ? [] : [{ ...group, changes }];
+  });
+
+  const total = groups.reduce((sum, group) => sum + group.changes.length, 0);
+
+  return { hidden: Math.max(total - limit, 0), shown };
+};
+
 /**
  * One release's What's new: what changed, and a short spotlight walk of the
  * new controls. Every release has one; a test holds the app's version to it.

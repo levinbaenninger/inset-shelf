@@ -26,7 +26,11 @@ Commit messages follow Conventional Commits, with a scope where one fits (`feat(
 
 ## Versions and releases
 
-Before you bump a version, write a What's new entry, or prepare a release or tag, read the versioning skill at [.agents/skills/versioning/SKILL.md](.agents/skills/versioning/SKILL.md).
+Before you bump a version, add to the changelog, or prepare a release or tag, read the versioning skill at [.agents/skills/versioning/SKILL.md](.agents/skills/versioning/SKILL.md).
+
+### Changelog
+
+`apps/desktop/src/main/changelog.ts` holds one entry per release, newest first. It feeds the What's new card, the Changelog window and the stable release notes. Feature, fix and improvement pull requests leave it alone: the release PR, which Pullfrog prepares from **Actions › Prepare release**, writes the whole entry for the release from the pull requests it includes. The comment at the top of `changelog.ts` has the writing rules; `changelog.test.ts` fails while the released version has no entry.
 
 There are two channels. Merges to `main` that change the app reach Nightly users automatically, as a daily pre-release numbered `X.Y.Z-nightly.YYYYMMDD.N`. Stable releases are deliberate: merging a pull request that bumps `apps/desktop/package.json`'s `version` releases that commit to every installed app, and it can't be taken back. Prepare one when a batch is worth it, not per merged pull request.
 

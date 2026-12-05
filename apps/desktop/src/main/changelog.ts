@@ -1,22 +1,24 @@
 import type { ReleaseNotes } from "@shared/tutorial";
 
 /**
- * Inset Shelf's What's new: one entry for every version, newest first. This
- * list feeds both the in-app card and the public changelog, and its Show Me
- * spotlights new controls (anchors marked with `data-coach`, on the shelf).
- * shelf-whats-new.test.ts fails while package.json's version has no entry.
+ * Inset Shelf's changelog: one entry for every release, newest first. The
+ * Changelog window lists every release up to the installed one; the What's
+ * new card on the shelf shows the ones since the last update, and its Show Me
+ * spotlights the new controls (anchors marked with `data-coach`, on the
+ * shelf). A stable release's GitHub notes start with the same entries.
+ * changelog.test.ts fails while package.json's version has no entry, so a
+ * release can't ship without one.
  *
- * Write for the person using the app: what they can do now, and where. Give
- * each change its kind: a `feature` (something new to try), an `improvement`
- * (something that works better), a `fix`, or a `security` change. Features and
- * improvements lead; fixes and security changes are listed quieter, under
- * them. Leave out fixes they would never notice. The Changelog window lists
- * every release this way.
+ * Write for someone glancing at a card between tasks:
+ * - A title of two to four words that names the change.
+ * - One short sentence: what they can do now, and where. Name the control,
+ *   not the implementation. No "now", no marketing words.
+ * - Give each change its kind: a `feature` (something new to try), an
+ *   `improvement` (something that works better), a `fix`, or a `security`
+ *   change. Features and improvements lead; fixes and security changes are
+ *   folded below them. Leave out what nobody would notice.
  */
-
-export const WHATS_NEW_TITLE = "What’s new";
-
-export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
+export const changelog = (mac: boolean): readonly ReleaseNotes[] => [
   {
     changes: [
       {
@@ -145,25 +147,25 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
   {
     changes: [
       {
-        kind: "improvement",
-        text: "Inset Shelf now also looks for a new version every hour while it runs. When it finds one, it asks the next time you open the shelf, never while you work in another app. Nothing downloads until you choose Update.",
-        title: "Hourly update checks",
-      },
-      {
         kind: "feature",
         text: mac
-          ? "Archive finished notes instead of deleting them: they leave your shelf but stay searchable and restorable. Open it from the shelf’s More menu, the app menu, or ⇧⌘A."
-          : "Archive finished notes instead of deleting them: they leave your shelf but stay searchable and restorable. Open it from the shelf’s More menu, the tray menu, or Shift+Ctrl+A.",
+          ? "Archive notes you’re done with: they leave the shelf but stay searchable. Open it from the ⋯ menu or with ⇧⌘A."
+          : "Archive notes you’re done with: they leave the shelf but stay searchable. Open it from the ⋯ menu or with Shift+Ctrl+A.",
         title: "Archive",
       },
       {
         kind: "feature",
-        text: "Want new features first? Choose Nightly under Updates in Settings to get a new build each day the app changed. Stable stays the default.",
+        text: "Get new features first: choose Nightly under Updates in Settings.",
         title: "Nightly builds",
       },
       {
         kind: "improvement",
-        text: "Updated core components and locked their versions to keep the app fast, stable, and secure.",
+        text: "Inset Shelf checks for updates every hour and asks when you next open the shelf.",
+        title: "Hourly update checks",
+      },
+      {
+        kind: "improvement",
+        text: "Updated core components for speed, stability and security.",
         title: "Under-the-hood updates",
       },
     ],
@@ -171,7 +173,7 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
       {
         anchor: "shelf-menu",
         id: "open-archive",
-        text: "The Archive is in this menu. Open it to search, restore, copy or delete the notes you archived.",
+        text: "The Archive is in this menu: search, restore or delete archived notes.",
         title: "Archive",
       },
     ],
@@ -180,40 +182,40 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
   {
     changes: [
       {
-        kind: "improvement",
-        text: "Double Shift with nothing selected now opens the shelf with the note field ready to type. Add to Shelf on a screenshot card focuses the shelf right away too.",
-        title: "Faster note capture",
-      },
-      {
-        kind: "improvement",
-        text: "A grab strip above the header gives you more room to move the shelf window.",
-        title: "Easier to drag",
-      },
-      {
         kind: "feature",
-        text: "Copy Source in an item’s menu copies its full window title, app, and address. Hover an item’s source line — or open Details — to see them in full.",
-        title: "Full source & Copy Source",
+        text: "Hover an item’s source to see it in full, or choose Copy Source in its menu.",
+        title: "Copy Source",
+      },
+      {
+        kind: "improvement",
+        text: "Double Shift with nothing selected opens the shelf ready for a note.",
+        title: "Faster notes",
+      },
+      {
+        kind: "improvement",
+        text: "Drag the shelf by the strip above its header.",
+        title: "Easier to move",
       },
       {
         kind: "fix",
         text: mac
-          ? "Typing Space, Return, or Backspace in a caption no longer triggers item actions, and opening a long note for editing keeps your scroll position."
-          : "Opening a long note for editing now keeps your scroll position instead of jumping to the end.",
-        title: "Steadier note & caption editing",
+          ? "Typing in a caption no longer triggers item actions, and long notes keep their scroll position."
+          : "Long notes keep their scroll position when you edit them.",
+        title: "Steadier editing",
       },
     ],
     spotlight: [
       {
         anchor: "composer",
         id: "quick-note-capture",
-        text: "Double Shift with nothing selected opens the shelf with this note field focused, ready to type.",
-        title: "Faster note capture",
+        text: "Double Shift with nothing selected opens the shelf here, ready to type.",
+        title: "Faster notes",
       },
       {
         anchor: "item-source",
         id: "copy-source",
-        text: "Hover an item’s source to see the full title, app, and address, or use Copy Source in its menu.",
-        title: "Full source & Copy Source",
+        text: "Hover a source to see it in full, or use Copy Source in the item’s menu.",
+        title: "Copy Source",
       },
     ],
     version: "0.3.1",
@@ -223,9 +225,9 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
       {
         kind: "feature",
         text: mac
-          ? "Open Keyboard Shortcuts (⌘/, Help › Keyboard Shortcuts, or the ⋯ menu), click any boxed key and press the new one — or double-tap ⇧, ⌃, ⌥ or ⌘ for global shortcuts. Press ⌫ to remove a shortcut, or Reset to restore defaults."
-          : "Open Keyboard Shortcuts (Ctrl+/, or in the ⋯ menu), click any boxed key and press the new one — or double-tap Shift, Ctrl or Alt for global shortcuts. Press Backspace to remove a shortcut, or Reset to restore defaults.",
-        title: "Custom keyboard shortcuts",
+          ? "Change any shortcut in Keyboard Shortcuts (⌘/): click a key and press a new one."
+          : "Change any shortcut in Keyboard Shortcuts (Ctrl+/): click a key and press a new one.",
+        title: "Custom shortcuts",
       },
     ],
     spotlight: [
@@ -233,8 +235,8 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
         anchor: "shelf-menu",
         id: "custom-shortcuts",
         text: mac
-          ? "Open Keyboard Shortcuts here (or press ⌘/) to change or reset any shortcut."
-          : "Open Keyboard Shortcuts here (or press Ctrl+/) to change or reset any shortcut.",
+          ? "Open Keyboard Shortcuts here, or press ⌘/."
+          : "Open Keyboard Shortcuts here, or press Ctrl+/.",
         title: "Keyboard Shortcuts",
       },
     ],
@@ -245,25 +247,23 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
       {
         kind: "feature",
         text: mac
-          ? "After each update, this card lists what changed. Help › What’s New, or the menu bar icon’s menu, brings it back."
-          : "After each update, this card lists what changed. What’s New in the ⋯ menu, or the notification area icon’s menu, brings it back.",
-        title: "What’s new, after every update",
+          ? "This card shows what changed after each update. Help › What’s New brings it back."
+          : "This card shows what changed after each update. What’s New in the ⋯ menu brings it back.",
+        title: "What’s new",
       },
       {
         kind: "feature",
-        text: mac
-          ? "Inset Shelf looks for a new version when it starts and asks before it downloads or installs anything: Update, or continue with the version you have. Check for Updates… in the Inset Shelf menu or the menu bar icon’s menu checks any time."
-          : "Inset Shelf looks for a new version when it starts and asks before it downloads or installs anything: Update, or continue with the version you have. Check for Updates… in the notification area icon’s menu checks any time.",
+        text: "Inset Shelf asks before it downloads or installs an update.",
         title: "Updates, your choice",
       },
       {
         kind: "security",
-        text: "Looking up chat titles (ChatGPT, T3 Code) and screenshot cards are now off until you turn them on in Settings. Privacy & permissions shows what the app can reach, and why.",
-        title: "Privacy & permissions in Settings",
+        text: "Chat title lookups and screenshot cards stay off until you turn them on in Settings.",
+        title: "Privacy settings",
       },
       {
         kind: "security",
-        text: "Double Shift skips text a password manager marks as private, and never leaves your clipboard changed.",
+        text: "Double Shift skips text a password manager marks as private.",
         title: "Safer Double Shift",
       },
     ],
@@ -272,15 +272,15 @@ export const shelfReleaseNotes = (mac: boolean): readonly ReleaseNotes[] => [
         anchor: "whats-new",
         id: "whats-new",
         text: mac
-          ? "What changed in each update shows here once. Help › What’s New brings it back any time."
-          : "What changed in each update shows here once. What’s New in the ⋯ menu brings it back any time.",
+          ? "What changed shows here once after each update. Help › What’s New brings it back."
+          : "What changed shows here once after each update. What’s New in the ⋯ menu brings it back.",
         title: "What’s new",
       },
       {
         anchor: "shelf-menu",
         id: "privacy-settings",
-        text: "Settings is here. Turn on chat lookups under Privacy & permissions, and screenshot cards under Screenshots.",
-        title: "Privacy & permissions",
+        text: "Turn on chat lookups and screenshot cards in Settings, here.",
+        title: "Privacy settings",
       },
     ],
     version: "0.2.0",

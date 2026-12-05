@@ -29,7 +29,7 @@ A merged version bump signs the app, publishes a GitHub Release and, once promot
 
 Only `apps/desktop/package.json`'s `version` is a release version. `apps/web` and `packages/ui` are private workspace packages; leave their versions alone.
 
-The test for MINOR: **would you lead the release notes or the What's new entry with it?** If yes, it is MINOR. If it is a fix or one more small thing among several, it is PATCH. When in doubt between the two, choose PATCH.
+The test for MINOR: **judge the release as a whole: would What's new lead with something new to try?** That is one headline capability, or several smaller features that together change how people use the shelf. If yes, it is MINOR. If the release is mostly fixes and tweaks, it is PATCH. When in doubt between the two, choose PATCH. A version labels a release, not a change: two features in one release still bump once.
 
 | Change since the last release | Typical commit | Bump |
 | --- | --- | --- |
@@ -82,8 +82,8 @@ A maintainer starts **Actions › Prepare release**, which has Pullfrog follow t
    - **Any other subject:** a pull request bumped it outside a release PR, and the release workflow refuses such a bump, so it never ships. Prepare the release PR as usual, with a version above that one too. Turn that version's What's new entry into the new version's, so the changelog lists no version that never shipped.
 4. Pick the bump with the table above, unless the maintainer gave a version. A given version must be above the last published stable and must have no tag yet (`git ls-remote --tags origin "v$VERSION"` prints nothing); if not, stop and say so.
 5. Set `version` in `apps/desktop/package.json` to the new `X.Y.Z`. Change nothing else in that file, and no other package's version.
-6. Add the What's new entry for that version at the top of `shelfReleaseNotes` in `apps/desktop/src/main/shelf-whats-new.ts`, in the shape the entries below it have. Write for the person using the app: what they can do now and where, with Mac and Windows wording where the shortcuts or menus differ, and leave out what they would never notice. Lead with what the maintainer's notes asked for. Give each change its kind (`feature`, `improvement`, `fix` or `security`). Add spotlight steps for any new control on the shelf, anchored to a `data-coach` anchor the shelf marks.
-7. Run `vp test src/main/shelf-whats-new` in `apps/desktop`, then `vp check` from the root, and fix what they report.
+6. Add the entry for that version at the top of `changelog` in `apps/desktop/src/main/changelog.ts`, in the shape the entries below it have. Pull requests don't add changelog lines, so go through every pull request the release includes (Dependabot's too) and write the entry from them. Keep each line to a title of two to four words and one short sentence. Write for the person using the app: what they can do now and where, with Mac and Windows wording where the shortcuts or menus differ, and leave out what they would never notice. Lead with what the maintainer's notes asked for. Give each change its kind (`feature`, `improvement`, `fix` or `security`). Add spotlight steps for any new control on the shelf, anchored to a `data-coach` anchor the shelf marks.
+7. Run `vp test src/main/changelog` in `apps/desktop`, then `vp check` from the root, and fix what they report.
 8. Commit on a branch named `release/vX.Y.Z` with the message `chore(release): prepare vX.Y.Z`, push it, and open a **draft** pull request against `main` with that title. Its body lists the pull requests the release includes, each linked, and explains why the bump is MAJOR, MINOR or PATCH by the table's row. Then stop.
 
 Before anyone marks it ready, check that CI passed on the pull request, including the macOS and Windows packages, and that no tag for that version exists: `git ls-remote --tags origin "v$VERSION"` prints nothing.

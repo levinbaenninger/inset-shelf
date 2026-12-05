@@ -17,7 +17,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { shelfReleaseNotes } from "../../src/main/shelf-whats-new.ts";
+import { changelog } from "../../src/main/changelog.ts";
 import { releaseNotes } from "./notes.ts";
 import type { Commit } from "./notes.ts";
 import {
@@ -248,7 +248,7 @@ switch (command) {
               path.join(ROOT, ".github/release-notes.md"),
               "utf-8"
             ),
-            whatsNew: shelfReleaseNotes,
+            changelog,
           })
         : releaseNotes({
             ...common,

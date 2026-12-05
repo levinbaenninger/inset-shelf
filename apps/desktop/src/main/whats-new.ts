@@ -1,0 +1,2 @@
+/** The What's new card's title, also the heading of a stable release's notes on GitHub. */
+export const WHATS_NEW_TITLE = "What’s new";

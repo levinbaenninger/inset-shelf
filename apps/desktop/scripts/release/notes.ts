@@ -1,7 +1,7 @@
 import type { ReleaseNotes } from "@shared/tutorial";
 
-import { WHATS_NEW_TITLE } from "../../src/main/shelf-whats-new.ts";
 import { compareVersions } from "../../src/main/tutorial/versions.ts";
+import { WHATS_NEW_TITLE } from "../../src/main/whats-new.ts";
 
 /** A commit that touched the app, as `git log` gives it. */
 export interface Commit {
@@ -23,8 +23,8 @@ interface Common {
 export type NotesInput =
   | (Common & {
       readonly channel: "stable";
-      /** shelfReleaseNotes: What's new for the Mac (true) or Windows (false). */
-      readonly whatsNew: (mac: boolean) => readonly ReleaseNotes[];
+      /** changelog: the entries for the Mac (true) or Windows (false). */
+      readonly changelog: (mac: boolean) => readonly ReleaseNotes[];
       /** The download table, .github/release-notes.md. */
       readonly downloads: string;
     })
@@ -137,7 +137,7 @@ const whatsNew = (
     const entries = notes(mac);
 
     if (!entries.some((each) => each.version === version)) {
-      throw new Error(`shelf-whats-new.ts has no entry for ${version}`);
+      throw new Error(`changelog.ts has no entry for ${version}`);
     }
 
     return entries.filter(included).flatMap((each) => each.changes);
@@ -160,7 +160,7 @@ const whatsNew = (
 export const releaseNotes = (input: NotesInput): string => {
   if (input.channel === "stable") {
     return `${[
-      whatsNew(input.version, input.since, input.whatsNew),
+      whatsNew(input.version, input.since, input.changelog),
       changes(input),
       `## Download\n\n${input.downloads.trim()}`,
     ].join("\n\n")}\n`;

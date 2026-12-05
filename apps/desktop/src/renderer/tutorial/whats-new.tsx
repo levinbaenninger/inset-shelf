@@ -8,9 +8,10 @@ import { coach } from "./anchors";
 import { ReleaseChanges } from "./release-changes";
 
 /**
- * What's new at the top of the list, once after an update: each release
- * since the one last seen, newest first, with what changed. Show Me
- * spotlights the new controls. New features and improvements lead; fixes and
+ * What's new at the top of the list, once after an update: the changes of
+ * every release since the one last seen, as one list, newest first. Show Me
+ * spotlights the new controls. New features and improvements lead, at most
+ * five of them, with the rest a click away in the Changelog; fixes and
  * security changes fold away under them. Closing it keeps it closed until the
  * next update; Help › What's New brings it back.
  */
@@ -26,7 +27,7 @@ export const WhatsNew = ({
 }) => {
   const open = !view.collapsed;
   const [newest] = view.releases;
-  const several = view.releases.length > 1;
+  const oldest = view.releases.at(-1);
 
   return (
     <section
@@ -51,9 +52,12 @@ export const WhatsNew = ({
             icon={ArrowDown01Icon}
           />
           <span className="font-medium">{view.title}</span>
-          {newest === undefined || several ? null : (
+          {newest === undefined || oldest === undefined ? null : (
             <span className="text-muted-foreground tabular-nums">
-              · {newest.version}
+              ·{" "}
+              {oldest === newest
+                ? newest.version
+                : `${oldest.version}–${newest.version}`}
             </span>
           )}
         </button>
@@ -70,19 +74,11 @@ export const WhatsNew = ({
       </header>
       {open ? (
         <div className="flex flex-col gap-2 px-3 pb-3">
-          {view.releases.map((release) => (
-            <section
-              aria-label={`Version ${release.version}`}
-              key={release.version}
-            >
-              {several ? (
-                <h3 className="text-muted-foreground mb-1 text-xs font-medium tabular-nums">
-                  Version {release.version}
-                </h3>
-              ) : null}
-              <ReleaseChanges changes={release.changes} foldMinor />
-            </section>
-          ))}
+          <ReleaseChanges
+            changes={view.releases.flatMap((release) => release.changes)}
+            foldMinor
+            onMore={onAllReleases}
+          />
           {view.tour || onAllReleases !== undefined ? (
             <div className="flex justify-end gap-1.5">
               {onAllReleases === undefined ? null : (

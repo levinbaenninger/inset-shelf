@@ -7,7 +7,11 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "@inset/ui/lib/utils";
-import { countReleaseChanges, groupReleaseChanges } from "@shared/tutorial";
+import {
+  capReleaseChanges,
+  countReleaseChanges,
+  groupReleaseChanges,
+} from "@shared/tutorial";
 import type {
   ReleaseChange,
   ReleaseChangeGroup,
@@ -28,13 +32,13 @@ const Group = ({ group }: { readonly group: ReleaseChangeGroup }) => (
       {group.label}
     </h4>
     <ul className="flex flex-col gap-1.5">
-      {group.changes.map((change) => (
+      {group.changes.map((change, at) => (
         <li
           className={cn(
             "text-xs leading-snug",
             group.minor && "text-muted-foreground"
           )}
-          key={change.title}
+          key={`${String(at)}-${change.title}`}
         >
           <span
             className={cn(
@@ -52,27 +56,50 @@ const Group = ({ group }: { readonly group: ReleaseChangeGroup }) => (
 );
 
 /**
- * A release's changes by kind: what's new and improved first, then fixes and
- * security changes, quieter. With `foldMinor`, those quieter ones fold away
- * behind a one-line summary, unless the release has nothing else to say.
+ * Changes by kind: what's new and improved first, then fixes and security
+ * changes, quieter. With `foldMinor`, those quieter ones fold away behind a
+ * one-line summary, unless there is nothing else to say. With `onMore`, at
+ * most `limit` new and improved changes show, folded or not, and a "+N more"
+ * line calls it.
  */
 export const ReleaseChanges = ({
   changes,
   foldMinor = false,
+  limit = 5,
+  onMore,
 }: {
   readonly changes: readonly ReleaseChange[];
   readonly foldMinor?: boolean;
+  readonly limit?: number;
+  readonly onMore?: () => void;
 }) => {
   const groups = groupReleaseChanges(changes);
   const major = groups.filter((group) => !group.minor);
   const minor = groups.filter((group) => group.minor);
   const fold = foldMinor && major.length > 0 && minor.length > 0;
 
+  const capped =
+    onMore === undefined
+      ? { hidden: 0, shown: major }
+      : capReleaseChanges(major, limit);
+
+  const { hidden } = capped;
+  const shown = fold ? capped.shown : [...capped.shown, ...minor];
+
   return (
     <div className="flex flex-col gap-2">
-      {(fold ? major : groups).map((group) => (
+      {shown.map((group) => (
         <Group group={group} key={group.kind} />
       ))}
+      {hidden > 0 && onMore !== undefined ? (
+        <button
+          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 -mx-1 w-fit cursor-default rounded-sm px-1 text-left text-xs outline-none focus-visible:ring-2"
+          onClick={onMore}
+          type="button"
+        >
+          +{hidden} more
+        </button>
+      ) : null}
       {fold ? (
         <details className="group/fold">
           <summary className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 -mx-1 flex w-fit cursor-default list-none items-center gap-1 rounded-sm px-1 text-xs outline-none focus-visible:ring-2 [&::-webkit-details-marker]:hidden">

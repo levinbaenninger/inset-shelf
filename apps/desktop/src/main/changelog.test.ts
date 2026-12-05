@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { shelfReleaseNotes } from "./shelf-whats-new";
+import { changelog } from "./changelog";
 import { compareVersions } from "./tutorial/versions";
 
 const desktop = path.resolve(import.meta.dirname, "../..");
@@ -37,18 +37,16 @@ const shelfAnchors = (): ReadonlySet<string> => {
   );
 };
 
-describe(shelfReleaseNotes, () => {
+describe(changelog, () => {
   it.each([true, false])(
-    "has What's new for the app's version (mac: %s), so every release ships with one",
+    "has a changelog entry for the app's version (mac: %s), so every release ships with one",
     (mac) => {
-      expect(shelfReleaseNotes(mac).map((each) => each.version)).toContain(
-        version
-      );
+      expect(changelog(mac).map((each) => each.version)).toContain(version);
     }
   );
 
   it("lists each release once, newest first, with something to say", () => {
-    const releases = shelfReleaseNotes(true);
+    const releases = changelog(true);
     const versions = releases.map((each) => each.version);
 
     expect(versions).toStrictEqual(
@@ -64,7 +62,7 @@ describe(shelfReleaseNotes, () => {
 
   it("says what kind each change is, and names each once per release", () => {
     for (const mac of [true, false]) {
-      for (const each of shelfReleaseNotes(mac)) {
+      for (const each of changelog(mac)) {
         const titles = each.changes.map((change) => change.title);
 
         expect(new Set(titles).size).toBe(titles.length);
@@ -82,9 +80,7 @@ describe(shelfReleaseNotes, () => {
     const anchors = shelfAnchors();
 
     for (const mac of [true, false]) {
-      for (const step of shelfReleaseNotes(mac).flatMap(
-        (each) => each.spotlight
-      )) {
+      for (const step of changelog(mac).flatMap((each) => each.spotlight)) {
         expect(anchors).toContain(step.anchor);
       }
     }

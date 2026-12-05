@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { countReleaseChanges, groupReleaseChanges } from "./tutorial";
+import {
+  capReleaseChanges,
+  countReleaseChanges,
+  groupReleaseChanges,
+} from "./tutorial";
 import type { ReleaseChange, ReleaseChangeKind } from "./tutorial";
 
 const change = (kind: ReleaseChangeKind, title: string): ReleaseChange => ({
@@ -65,5 +69,34 @@ describe(countReleaseChanges, () => {
         ])
       )
     ).toBe("1 new feature, 2 improvements and 2 security changes");
+  });
+});
+
+describe(capReleaseChanges, () => {
+  const groups = groupReleaseChanges([
+    change("feature", "A"),
+    change("feature", "B"),
+    change("improvement", "C"),
+    change("improvement", "D"),
+  ]);
+
+  it("keeps the first changes in order and counts the rest", () => {
+    const { hidden, shown } = capReleaseChanges(groups, 3);
+
+    expect(
+      shown.flatMap((group) => group.changes.map((each) => each.title))
+    ).toStrictEqual(["A", "B", "C"]);
+    expect(hidden).toBe(1);
+  });
+
+  it("drops a group the cap leaves empty", () => {
+    const { hidden, shown } = capReleaseChanges(groups, 2);
+
+    expect(shown.map((group) => group.kind)).toStrictEqual(["feature"]);
+    expect(hidden).toBe(2);
+  });
+
+  it("hides nothing under the cap", () => {
+    expect(capReleaseChanges(groups, 5).hidden).toBe(0);
   });
 });
