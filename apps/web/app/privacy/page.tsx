@@ -133,7 +133,8 @@ const Privacy = () => (
       <li>
         The shelf is one file, <code>shelf.json</code>, with images and files in
         an <code>attachments</code> folder and the settings in{" "}
-        <code>settings.json</code> next to it.
+        <code>settings.json</code> next to it. Once you drag the shelf,{" "}
+        <code>shelf-place.json</code> there keeps where you left it on screen.
       </li>
       <li>
         Next to it, <code>shelf.json.prev</code> keeps the shelf as it was

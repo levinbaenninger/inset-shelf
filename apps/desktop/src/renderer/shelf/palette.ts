@@ -63,6 +63,8 @@ export interface PaletteContext {
     readonly floatOnTop: boolean;
     readonly feedbackCount?: number;
   } | null;
+  /** The user dragged the shelf, so Snap Back Beside Window is on offer. */
+  readonly heldInPlace?: boolean;
   readonly editors: readonly CodeEditor[];
   readonly chatLookups: boolean;
   /** The open items from the window the shelf opened beside, which `from:here` keeps. */
@@ -252,7 +254,7 @@ export const paletteActions = (context: PaletteContext): PaletteActions => {
   const shelf = [
     ...shelfExtras(context),
     ...fromMenu(
-      shelfMenu(context.windowMenu, context.keys),
+      shelfMenu(context.windowMenu, context.keys, context.heldInPlace),
       "",
       "shelf"
     ).filter(

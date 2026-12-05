@@ -503,6 +503,7 @@ const DOC = {
 
 const STATUS = {
   floatOnTop: true,
+  heldInPlace: false,
   keys: "granted",
   problem: null,
   quitPrompt: null,
@@ -15346,6 +15347,7 @@ const macMenuKeys = async () => {
       archiveFocused: false,
       doc: emptyShelf(SectionIdSchema.parse(INBOX)),
       floatOnTop: false,
+      heldInPlace: false,
       keys: resolveShortcuts({}, true),
       setUpPermissions: true,
       update: { kind: "idle" },
@@ -15378,6 +15380,7 @@ const macMenuKeys = async () => {
       selectSection: ignore,
       setFloatOnTop: ignore,
       setUpPermissions: ignore,
+      snapBack: ignore,
       showMeAround: ignore,
       showShortcuts: ignore,
       takeScreenshot: ignore,

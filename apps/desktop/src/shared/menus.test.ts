@@ -102,6 +102,33 @@ describe(shelfMenu, () => {
     });
   });
 
+  it.each([
+    ["macOS", null],
+    ["Windows", { floatOnTop: true }],
+  ] as const)(
+    "offers Snap Back Beside Window on %s only once the shelf is dragged",
+    (_system, windowMenu) => {
+      const held = shelfMenu(windowMenu, undefined, true);
+
+      expect(labels(shelfMenu(windowMenu))).not.toContain(
+        "Snap Back Beside Window"
+      );
+      expect(labels(held).slice(0, 7)).toStrictEqual([
+        "Command Palette",
+        "New Section",
+        "---",
+        "Archive",
+        "---",
+        "Snap Back Beside Window",
+        "---",
+      ]);
+      expect(held[5]).toMatchObject({
+        choice: { kind: "snapBack" },
+        enabled: true,
+      });
+    }
+  );
+
   it("opens the command palette with the user's keys, from the open menu too", () => {
     for (const mac of [true, false]) {
       const keys = {

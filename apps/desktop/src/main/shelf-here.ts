@@ -1,4 +1,5 @@
 import type { ShelfHere } from "@shared/contracts";
+import type { Rect } from "@shared/geometry";
 import {
   hereOf,
   hereWith,
@@ -36,6 +37,8 @@ export const createShelfHere = (deps: {
   readonly visible: () => boolean;
   /** What is from here changed while the shelf shows. */
   readonly changed: () => void;
+  /** Where the window in front is, read while the shelf shows, after each switch and on the slow poll: Snap Back Beside Window docks beside it. */
+  readonly arrived?: (bounds: Rect<"screen">) => void;
 }) => {
   let opening: Opening | null = null;
   let seq = 0;
@@ -72,6 +75,12 @@ export const createShelfHere = (deps: {
 
       if (opening !== before) {
         deps.changed();
+      }
+    },
+    // A window that moved or changed size keeps its title: each read says where it is now.
+    onSeen: ({ bounds }) => {
+      if (bounds !== null) {
+        deps.arrived?.(bounds);
       }
     },
     probe: deps.probe,

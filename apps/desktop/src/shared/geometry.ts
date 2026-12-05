@@ -137,6 +137,42 @@ export const dockShelf = (
 const DOCK_TOLERANCE_DIP = 1;
 
 /**
+ * How far the shelf's window may be from where Inset put it before it counts
+ * as dragged: Windows can round a window placed across a scale change by a
+ * pixel or two.
+ */
+const DRAG_TOLERANCE_DIP = 2;
+
+/** Whether the shelf now sits elsewhere than where Inset last put it: the user dragged it. */
+export const draggedFrom = (
+  placed: Rect<"screen">,
+  now: Rect<"screen">
+): boolean =>
+  Math.abs(now.x - placed.x) > DRAG_TOLERANCE_DIP ||
+  Math.abs(now.y - placed.y) > DRAG_TOLERANCE_DIP;
+
+/**
+ * Where a shelf the user dragged shows again: where they left it, its size
+ * too, moved and if need be shrunk just enough to be whole inside the work
+ * area, so a screen that was unplugged or rearranged never leaves it out of
+ * reach.
+ */
+export const keepInside = (
+  bounds: Rect<"screen">,
+  workArea: Rect<"screen">
+): Rect<"screen"> => {
+  const width = Math.min(bounds.width, workArea.width);
+  const height = Math.min(bounds.height, workArea.height);
+
+  return rect(
+    clamp(bounds.x, workArea.x, workArea.x + workArea.width - width),
+    clamp(bounds.y, workArea.y, workArea.y + workArea.height - height),
+    width,
+    height
+  );
+};
+
+/**
  * Whether `shelf` sits where the desktop trial expects beside `target`'s
  * right edge on a display with this work area: its one height, or what the
  * screen leaves it, centred on the window's height and held inside the work

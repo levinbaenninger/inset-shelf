@@ -6,6 +6,8 @@ import {
   captureWindowBounds,
   dockedBeside,
   dockShelf,
+  draggedFrom,
+  keepInside,
   noticeBesidePointer,
   noticeInWindowCorner,
   placeShotCard,
@@ -157,6 +159,54 @@ describe(dockShelf, () => {
     ].map((target) => dockShelf(target, work).height);
 
     expect(new Set(heights)).toStrictEqual(new Set([620]));
+  });
+});
+
+describe(draggedFrom, () => {
+  const placed = rect<"screen">(1000, 140, 340, 620);
+
+  it("ignores the pixel or two Windows rounds a placed window by", () => {
+    expect(draggedFrom(placed, rect(1002, 139, 340, 620))).toBeFalsy();
+  });
+
+  it("counts a move further than that as a drag", () => {
+    expect(draggedFrom(placed, rect(600, 140, 340, 620))).toBeTruthy();
+    expect(draggedFrom(placed, rect(1000, 300, 340, 620))).toBeTruthy();
+  });
+
+  it("does not count a resize from the bottom right as a drag", () => {
+    expect(draggedFrom(placed, rect(1000, 140, 420, 700))).toBeFalsy();
+  });
+});
+
+describe(keepInside, () => {
+  const work = rect<"screen">(0, 25, 1440, 850);
+
+  it("keeps a shelf that is whole on the screen where it was left", () => {
+    const left = rect<"screen">(200, 100, 360, 500);
+
+    expect(keepInside(left, work)).toStrictEqual(left);
+  });
+
+  it("moves a shelf that hangs off an edge back inside, at its size", () => {
+    expect(keepInside(rect(1300, 600, 340, 620), work)).toStrictEqual(
+      rect(1100, 255, 340, 620)
+    );
+  });
+
+  it("brings a shelf left on a screen that is gone onto this one", () => {
+    const placed = keepInside(rect(-2000, 100, 340, 620), work);
+
+    expect(placed).toStrictEqual(rect(0, 100, 340, 620));
+    expect(within(placed, work)).toBeTruthy();
+  });
+
+  it("shrinks a shelf taller than a smaller screen", () => {
+    const small = rect<"screen">(0, 0, 1280, 500);
+
+    expect(keepInside(rect(10, 10, 340, 620), small)).toStrictEqual(
+      rect(10, 0, 340, 500)
+    );
   });
 });
 

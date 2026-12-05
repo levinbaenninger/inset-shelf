@@ -121,6 +121,7 @@ const setup = async (dir: string, blocked = false) => {
     setTimer: () => () => {},
     status: {
       floatOnTop: true,
+      heldInPlace: false,
       keys: "granted",
       problem: null,
       quitPrompt: null,

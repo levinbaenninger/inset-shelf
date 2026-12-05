@@ -1,5 +1,7 @@
 import {
   dockShelf,
+  draggedFrom,
+  keepInside,
   rect,
   SHELF_MIN_HEIGHT_DIP,
   SHELF_MIN_WIDTH_DIP,
@@ -29,8 +31,19 @@ export interface ShelfWindow {
   readonly isFocused: () => boolean;
   /** Where the shelf is on screen, or null while it is hidden. */
   readonly bounds: () => Rectangle | null;
-  /** Docks to the given window, or opens at the right, centred, without one. */
+  /**
+   * Docks to the given window, or opens at the right, centred, without one.
+   * Once the user has dragged the shelf, it opens where they left it instead.
+   */
   readonly show: (target: Rect<"screen"> | null) => void;
+  /** The user dragged the shelf, so it opens where they left it until Snap Back Beside Window. */
+  readonly isHeld: () => boolean;
+  /** Where the user left the shelf, after each drag or resize of it; null once it snaps back. */
+  readonly onHeldChanged: (
+    listener: (place: Rect<"screen"> | null) => void
+  ) => void;
+  /** Lets go of the place the user dragged the shelf to and, while it shows, docks it to `target` again. */
+  readonly snapBack: (target: Rect<"screen"> | null) => void;
   /** Hides and hands focus back to the app that was in front. */
   readonly hide: () => void;
   readonly onShown: (listener: (bounds: Rectangle) => void) => void;
@@ -51,6 +64,8 @@ export interface ShelfWindow {
 export interface ShelfWindowOptions {
   readonly preload: string;
   readonly url: string;
+  /** Where the user left the shelf when the app last ran: it opens there, not beside the window. */
+  readonly heldPlace?: Rect<"screen"> | null;
 }
 
 const ignore = (): void => undefined;
@@ -82,6 +97,15 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
   let floating = true;
   let onShown: (bounds: Rectangle) => void = ignore;
   let onHidden: () => void = ignore;
+  let onHeldChanged: (place: Rect<"screen"> | null) => void = ignore;
+  /** Where Inset last put the window; a move away from it is the user's drag. */
+  let placed: Rect<"screen"> | null = null;
+  /** Inset is moving the window itself. */
+  let placing = false;
+  /** Where and how large the user left the shelf; each show fits this, not a fitted copy, to the screens there are. */
+  let heldRect: Rect<"screen"> | null = options.heldPlace ?? null;
+  /** The user dragged the shelf: it opens where they left it, at the size they left it. */
+  let held = heldRect !== null;
 
   const window = new BrowserWindow({
     backgroundColor: ownsCorners ? "#00000000" : undefined,
@@ -99,7 +123,12 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
     vibrancy: isMac ? "sidebar" : undefined,
     visualEffectState: isMac ? "active" : undefined,
     webPreferences: secureWebPreferences(options.preload),
-    ...placement(null),
+    ...(options.heldPlace === undefined || options.heldPlace === null
+      ? placement(null)
+      : keepInside(
+          options.heldPlace,
+          toRect(screen.getDisplayMatching(options.heldPlace).workArea)
+        )),
   });
 
   // "floating" sits above normal windows and below menus and the Dock.
@@ -114,6 +143,82 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
     visibleOnFullScreen: true,
   });
   harden(window.webContents, "shelf");
+
+  const place = (bounds: Rectangle): void => {
+    const now = window.getBounds();
+
+    // Placing a window where it is already can still nudge it by a rounded pixel on Windows.
+    if (
+      bounds.x !== now.x ||
+      bounds.y !== now.y ||
+      bounds.width !== now.width ||
+      bounds.height !== now.height
+    ) {
+      // Where macOS says it moved at once, the move is Inset's own.
+      placing = true;
+      window.setBounds(bounds);
+      placing = false;
+    }
+
+    placed = toRect(window.getBounds());
+  };
+
+  const hold = (bounds: Rect<"screen">): void => {
+    held = true;
+    heldRect = bounds;
+    placed = bounds;
+    onHeldChanged(bounds);
+  };
+
+  const letGo = (): void => {
+    heldRect = null;
+
+    if (held) {
+      held = false;
+      onHeldChanged(null);
+    }
+  };
+
+  // Inset's own placing moves the window too: only a move away from where it put it is a drag.
+  window.on("moved", () => {
+    if (placing || !window.isVisible() || placed === null) {
+      return;
+    }
+
+    const now = toRect(window.getBounds());
+
+    // Electron can report Inset's own placing after it returns: that lands where Inset put the window. Once held, every move away from there is the user's, however small.
+    const moved = held
+      ? now.x !== placed.x || now.y !== placed.y
+      : draggedFrom(placed, now);
+
+    if (moved) {
+      hold(now);
+    }
+  });
+
+  // A shelf left where the user dragged it keeps the size they give it too.
+  window.on("resized", () => {
+    if (!held || placing || !window.isVisible() || placed === null) {
+      return;
+    }
+
+    const now = toRect(window.getBounds());
+
+    if (now.width !== placed.width || now.height !== placed.height) {
+      hold(now);
+    }
+  });
+
+  /** Where the shelf left by the user shows again: there, whole on a screen that is still connected. */
+  const heldPlace = (): Rectangle => {
+    const bounds = heldRect ?? toRect(window.getBounds());
+
+    return keepInside(
+      bounds,
+      toRect(screen.getDisplayMatching(bounds).workArea)
+    );
+  };
 
   const hide = (): void => {
     if (!window.isVisible()) {
@@ -192,7 +297,7 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
         return;
       }
 
-      window.setBounds(placement(target));
+      place(held ? heldPlace() : placement(target));
 
       if (isMac) {
         app.show();
@@ -201,6 +306,17 @@ export const createShelfWindow = (options: ShelfWindowOptions): ShelfWindow => {
       window.show();
       window.focus();
       onShown(window.getBounds());
+    },
+    isHeld: () => held,
+    onHeldChanged: (listener) => {
+      onHeldChanged = listener;
+    },
+    snapBack: (target) => {
+      letGo();
+
+      if (!window.isDestroyed() && window.isVisible()) {
+        place(placement(target));
+      }
     },
     webContents: window.webContents,
   };

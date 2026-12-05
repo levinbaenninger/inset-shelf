@@ -77,6 +77,7 @@ const view = (count: number) => ({
   notSaved: [],
   status: {
     floatOnTop: true,
+    heldInPlace: false,
     keys: "granted",
     problem: null,
     quitPrompt: null,

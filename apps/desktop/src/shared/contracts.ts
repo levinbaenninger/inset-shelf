@@ -56,6 +56,8 @@ export interface ShelfStatus {
   readonly problem: string | null;
   /** The shelf floats above other windows; Window › Float on Top, or the shelf's ⋯ on Windows. */
   readonly floatOnTop: boolean;
+  /** The user dragged the shelf, so it opens where they left it; Snap Back Beside Window lets go. */
+  readonly heldInPlace: boolean;
   /** A quit is held because changes couldn't reach the disk; the shelf asks what to do. */
   readonly quitPrompt: QuitPrompt | null;
   /** Feedback notes waiting for Send Feedback…; the ⋯ shows the count (Windows). */
@@ -470,6 +472,8 @@ export const shelfContract = defineContract({
     openSettings: send(z.void()),
     /** Window › Float on Top. */
     setFloatOnTop: send(z.boolean()),
+    /** Snap Back Beside Window, in the shelf's ⋯. */
+    snapBack: send(z.void()),
     pasteImage: send(
       z
         .instanceof(Uint8Array)

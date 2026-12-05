@@ -69,6 +69,7 @@ const setup = (
     },
     status: {
       floatOnTop: true,
+      heldInPlace: false,
       keys: "granted",
       problem: null,
       quitPrompt: null,
@@ -599,6 +600,7 @@ const onDisk = (readOnly = false, files?: string) => {
     setTimer: () => () => {},
     status: {
       floatOnTop: true,
+      heldInPlace: false,
       keys: "granted",
       problem: null,
       quitPrompt: null,

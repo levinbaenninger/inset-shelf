@@ -651,13 +651,14 @@ const entriesFor = (
   target: MenuTarget,
   doc: ShelfDoc,
   floatOnTop: boolean,
+  heldInPlace: boolean,
   feedbackCount: number,
   keys: ShortcutMap,
   editors: readonly CodeEditor[],
   chatLookups: boolean
 ): readonly MenuEntry[] | null => {
   if (target.kind === "shelf") {
-    return shelfMenu(windowMenu(floatOnTop, feedbackCount), keys);
+    return shelfMenu(windowMenu(floatOnTop, feedbackCount), keys, heldInPlace);
   }
 
   if (target.kind === "items") {
@@ -692,6 +693,7 @@ export const PointerMenu = ({
   doc,
   feedbackCount = 0,
   floatOnTop,
+  heldInPlace,
   isOpener,
   menu,
   onChoose,
@@ -701,6 +703,7 @@ export const PointerMenu = ({
   readonly menu: OpenMenu | null;
   readonly doc: ShelfDoc;
   readonly floatOnTop: boolean;
+  readonly heldInPlace: boolean;
   /** Feedback notes waiting to go, shown on Send Feedback… (Windows). */
   readonly feedbackCount?: number;
   /** Whether the button opened the menu: a press on it is not one outside, and its click closes the menu. */
@@ -721,6 +724,7 @@ export const PointerMenu = ({
           menu.target,
           doc,
           floatOnTop,
+          heldInPlace,
           feedbackCount,
           keys,
           editors,
@@ -806,10 +810,12 @@ export const ShelfMenu = ({
   children,
   feedbackCount = 0,
   floatOnTop,
+  heldInPlace,
   onChoose,
 }: {
   readonly children: ReactNode;
   readonly floatOnTop: boolean;
+  readonly heldInPlace: boolean;
   /** Feedback notes waiting to go, shown on Send Feedback… (Windows). */
   readonly feedbackCount?: number;
   readonly onChoose: (choice: MenuChoice) => void;
@@ -822,7 +828,11 @@ export const ShelfMenu = ({
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
       <MenuContent
         align="end"
-        entries={shelfMenu(windowMenu(floatOnTop, feedbackCount), keys)}
+        entries={shelfMenu(
+          windowMenu(floatOnTop, feedbackCount),
+          keys,
+          heldInPlace
+        )}
         keys={shelfMenuKeys(keys)}
         onChoose={onChoose}
         onClose={() => {

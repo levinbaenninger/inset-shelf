@@ -24,6 +24,8 @@ export interface AppMenuState {
   /** macOS: Set Up Permissions… opens the onboarding at Allow access. */
   readonly setUpPermissions: boolean;
   readonly floatOnTop: boolean;
+  /** The user dragged the shelf: Window › Snap Back Beside Window is on. */
+  readonly heldInPlace: boolean;
   readonly update: UpdateState;
   /** The keyboard shortcuts as the user set them in Keyboard Shortcuts. */
   readonly keys: ShortcutMap;
@@ -54,6 +56,8 @@ export interface AppMenuActions {
   readonly item: (action: ItemAction) => void;
   readonly selectSection: (id: SectionId) => void;
   readonly setFloatOnTop: (on: boolean) => void;
+  /** Window › Snap Back Beside Window: the dragged shelf docks beside the window again. */
+  readonly snapBack: () => void;
   readonly setUpPermissions: () => void;
   /** Help › Getting Started: the checklist comes back on the shelf. */
   readonly gettingStarted: () => void;
@@ -370,6 +374,11 @@ export const appMenuTemplate = (
         },
         label: "Float on Top",
         type: "checkbox",
+      },
+      {
+        click: actions.snapBack,
+        enabled: state.heldInPlace,
+        label: "Snap Back Beside Window",
       },
       ...(mac ? [SEPARATOR, { role: "front" } as const] : []),
     ],

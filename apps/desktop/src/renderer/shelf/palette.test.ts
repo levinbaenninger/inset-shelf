@@ -242,6 +242,18 @@ describe(paletteActions, () => {
     expect(find(paletteActions(context()), "Float on Top")).toBeUndefined();
   });
 
+  it("offers Snap Back Beside Window once the shelf is dragged", () => {
+    expect(
+      find(
+        paletteActions(context({ heldInPlace: true })),
+        "Snap Back Beside Window"
+      )?.run
+    ).toStrictEqual({ choice: { kind: "snapBack" }, kind: "menu" });
+    expect(
+      find(paletteActions(context()), "Snap Back Beside Window")
+    ).toBeUndefined();
+  });
+
   it("gives every row its own key, though two say Archive", () => {
     const { draft, shelf, target } = paletteActions(
       context({ composing: true, selected: marco })

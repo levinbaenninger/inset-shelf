@@ -240,6 +240,7 @@ const paletteContext = (
   details: details ?? null,
   doc: view.doc,
   editors: view.editors ?? CODE_EDITORS,
+  heldInPlace: view.status.heldInPlace,
   here: view.here?.ids ?? [],
   keys,
   mac: isMac,
@@ -293,13 +294,14 @@ const ShelfPalette = ({
     />
   );
 
-/** The menu choices main carries out alone: Settings, and where there is no menu bar, Float on Top, Help and Send Feedback. */
+/** The menu choices main carries out alone: Settings, Snap Back Beside Window, and where there is no menu bar, Float on Top, Help and Send Feedback. */
 type MainChoice = Extract<
   MenuChoice,
   {
     readonly kind:
       | "openSettings"
       | "setFloatOnTop"
+      | "snapBack"
       | "openHelp"
       | "gettingStarted"
       | "showMeAround"
@@ -317,6 +319,7 @@ const MAIN_CHOICES = new Set<MenuChoice["kind"]>([
   "sendFeedback",
   "setFloatOnTop",
   "showMeAround",
+  "snapBack",
   "whatsNew",
 ]);
 
@@ -332,6 +335,11 @@ const chooseInMain = (choice: MainChoice): void => {
 
     case "setFloatOnTop": {
       api.setFloatOnTop(choice.on);
+      break;
+    }
+
+    case "snapBack": {
+      api.snapBack();
       break;
     }
 
@@ -2956,6 +2964,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
           <ShelfMenu
             feedbackCount={status.feedbackCount}
             floatOnTop={status.floatOnTop}
+            heldInPlace={status.heldInPlace}
             onChoose={choose}
           >
             <HeaderButton
@@ -3149,6 +3158,7 @@ const Shelf = ({ view }: { readonly view: ShelfView }) => {
         doc={doc}
         feedbackCount={status.feedbackCount}
         floatOnTop={status.floatOnTop}
+        heldInPlace={status.heldInPlace}
         isOpener={isMenuOpener}
         menu={openMenu}
         onChoose={choose}

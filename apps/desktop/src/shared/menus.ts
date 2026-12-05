@@ -43,6 +43,8 @@ export type MenuChoice =
   | { readonly kind: "shortcuts" }
   | { readonly kind: "openSettings" }
   | { readonly kind: "setFloatOnTop"; readonly on: boolean }
+  /** The shelf the user dragged goes back beside the window in front, and opens there again. */
+  | { readonly kind: "snapBack" }
   | { readonly kind: "openHelp" }
   /** The tutorial's checklist comes back (Windows, where there is no Help menu). */
   | { readonly kind: "gettingStarted" }
@@ -128,7 +130,8 @@ const keyOf = (
  * section, open Settings, open the docs. Without a menu bar (`windowMenu`, on
  * Windows) it also holds what the Window and Help menus would: Float on Top
  * and the tutorial. A window link (+, ⇧⌘L) and Keyboard Shortcuts (⌘/, the
- * Help menu, the tray) have their own ways in.
+ * Help menu, the tray) have their own ways in. Once the user has dragged the
+ * shelf (`heldInPlace`), it offers to snap back beside the window in front.
  */
 export const shelfMenu = (
   windowMenu: {
@@ -136,7 +139,8 @@ export const shelfMenu = (
     /** Feedback notes waiting to go, shown on Send Feedback…. */
     readonly feedbackCount?: number;
   } | null = null,
-  keys: ShortcutMap = DEFAULT_KEYS
+  keys: ShortcutMap = DEFAULT_KEYS,
+  heldInPlace = false
 ): readonly MenuEntry[] => [
   {
     ...keyOf(keys, "commandPalette"),
@@ -161,6 +165,17 @@ export const shelfMenu = (
     label: "Archive",
   },
   SEPARATOR,
+  ...(heldInPlace
+    ? [
+        {
+          choice: { kind: "snapBack" },
+          enabled: true,
+          kind: "choice",
+          label: "Snap Back Beside Window",
+        } as const,
+        SEPARATOR,
+      ]
+    : []),
   ...(windowMenu === null
     ? []
     : [

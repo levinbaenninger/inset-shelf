@@ -1,5 +1,7 @@
 import { once } from "node:events";
 
+import { rect } from "@shared/geometry";
+import type { Rect } from "@shared/geometry";
 import {
   applyOp,
   emptyShelf,
@@ -215,6 +217,56 @@ describe(createShelfHere, () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("tells where the window in front is after each read, a resized one too, for Snap Back Beside Window", async () => {
+    const seen: unknown[] = [];
+
+    let front: {
+      readonly bounds: Rect<"screen">;
+      readonly source: ItemContext;
+    } | null = {
+      bounds: rect(100, 100, 800, 600),
+      source: cheap(DOCS),
+    };
+
+    const here = createShelfHere({
+      arrived: (bounds) => {
+        seen.push(bounds);
+      },
+      changed: () => {},
+      doc: () => emptyShelf(SectionIdSchema.parse(uuid(1))),
+      idleSeconds: () => 0,
+      probe: async () => await Promise.resolve(front),
+      setTimer: (run, ms) => {
+        const timer = setTimeout(run, ms);
+
+        return () => {
+          clearTimeout(timer);
+        };
+      },
+      visible: () => true,
+    });
+
+    here.opened(cheap(DOCS));
+    here.activity("pointer");
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    front = { bounds: rect(300, 200, 700, 500), source: T3_CODE };
+    here.activity("pointer");
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    // The same window, made larger: its title stays.
+    front = { bounds: rect(300, 200, 900, 640), source: T3_CODE };
+    here.activity("pointer");
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    front = null;
+    here.activity("pointer");
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+
+    expect(seen).toStrictEqual([
+      rect(100, 100, 800, 600),
+      rect(300, 200, 700, 500),
+      rect(300, 200, 900, 640),
+    ]);
   });
 
   it("names the notes from the docs page when the shelf opens beside it", () => {

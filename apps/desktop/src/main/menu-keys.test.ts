@@ -124,6 +124,7 @@ const actions: AppMenuActions = {
   selectAll: vi.fn<() => void>(),
   selectSection: vi.fn<(id: string) => void>(),
   setFloatOnTop: vi.fn<(on: boolean) => void>(),
+  snapBack: vi.fn<() => void>(),
   showShortcuts: vi.fn<() => void>(),
   setUpPermissions: vi.fn<() => void>(),
   gettingStarted: vi.fn<() => void>(),
@@ -158,6 +159,7 @@ describe(menuEntryForKey, () => {
         archiveFocused: false,
         doc: emptyShelf(section),
         floatOnTop: true,
+        heldInPlace: false,
         keys: resolveShortcuts({ newNote: "Alt+CommandOrControl+J" }, false),
         setUpPermissions: false,
         update: { kind: "idle" },
@@ -184,6 +186,7 @@ describe(menuEntryForKey, () => {
           archiveFocused: false,
           doc: emptyShelf(section),
           floatOnTop: true,
+          heldInPlace: false,
           keys: resolveShortcuts(
             {
               commandPalette: "Shift+CommandOrControl+P",

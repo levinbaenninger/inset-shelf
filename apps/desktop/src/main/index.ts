@@ -248,6 +248,7 @@ import {
   SHELF_HANDOFF,
   SHELF_TAGLINE,
 } from "./shelf-onboarding";
+import { openShelfPlaceStore } from "./shelf-place-store";
 import { failNextWrite, nodeStoreFs, openShelfStore } from "./shelf-store";
 import type { WriteResult } from "./shelf-store";
 import {
@@ -797,6 +798,7 @@ const start = async (): Promise<void> => {
   });
 
   const settings = await openSettingsStore(dataDir, nodeStoreFs);
+  const shelfPlace = await openShelfPlaceStore(dataDir, nodeStoreFs);
   const feedback = await openFeedbackStore(dataDir, nodeStoreFs);
 
   /** The keyboard shortcuts as the user set them, the rest at their defaults. */
@@ -837,6 +839,7 @@ const start = async (): Promise<void> => {
     status: {
       feedbackCount: feedback.pending().length,
       floatOnTop: true,
+      heldInPlace: shelfPlace.initial !== null,
       keys: keyPermission(true, permissions.granted("accessibility")),
       problem: store.recovered,
       quitPrompt: null,
@@ -943,6 +946,7 @@ const start = async (): Promise<void> => {
   };
 
   const shelf = createShelfWindow({
+    heldPlace: shelfPlace.initial,
     preload: preloadPath("shelf"),
     url: pageUrl("shelf"),
   });
@@ -1022,6 +1026,9 @@ const start = async (): Promise<void> => {
   let emitCheckedOff: (ids: readonly ItemId[]) => void = ignore;
 
   const shelfHere = createShelfHere({
+    arrived: (bounds) => {
+      lastTarget = bounds;
+    },
     changed: () => {
       emitShelfView();
     },
@@ -3357,6 +3364,20 @@ const start = async (): Promise<void> => {
     controller.setStatus({ floatOnTop: on });
   };
 
+  /** Snap Back Beside Window: the shelf the user dragged docks beside the last window in front of it, other than Inset's own. */
+  const snapBack = (): void => {
+    shelf.snapBack(lastTarget);
+  };
+
+  // The shelf's ⋯ and the Window menu offer Snap Back Beside Window once it is dragged; the next launch opens it there too.
+  shelf.onHeldChanged((place) => {
+    if (controller.view().status.heldInPlace !== (place !== null)) {
+      controller.setStatus({ heldInPlace: place !== null });
+    }
+
+    shelfPlace.save(place).catch(ignore);
+  });
+
   /**
    * Shows the shelf with the saved image, where it is when it shows already;
    * when Copy and Save could not copy, it says why there, and nothing for a
@@ -3474,7 +3495,12 @@ const start = async (): Promise<void> => {
 
       return NATIVE_ANSWERS[response] ?? "cancel";
     },
-    flush: controller.flush,
+    // The shelf's place goes to disk before the quit too, so a Snap Back just chosen holds on the next launch.
+    flush: async () => {
+      await shelfPlace.settled();
+
+      return await controller.flush();
+    },
     pageDrafts: pageSettle.drafts,
     prompt: (quitPrompt) => {
       controller.setStatus({ quitPrompt });
@@ -4310,6 +4336,7 @@ const start = async (): Promise<void> => {
         void pasteImage(bytes);
       },
       setFloatOnTop,
+      snapBack,
       showMeAround: () => {
         tutorial.showMeAround();
       },
@@ -5157,6 +5184,7 @@ const start = async (): Promise<void> => {
           item.sectionId === doc.activeSectionId
       ),
       status.floatOnTop,
+      status.heldInPlace,
       status.feedbackCount,
       updater.state(),
       currentShortcuts(),
@@ -5177,6 +5205,7 @@ const start = async (): Promise<void> => {
             doc,
             feedbackCount: status.feedbackCount,
             floatOnTop: status.floatOnTop,
+            heldInPlace: status.heldInPlace,
             keys: currentShortcuts(),
             update: updater.state(),
             setUpPermissions: isMac,
@@ -5337,6 +5366,7 @@ const start = async (): Promise<void> => {
               controller.apply({ id, type: "selectSection" });
             },
             setFloatOnTop,
+            snapBack,
             openArchive: () => {
               openArchive();
             },

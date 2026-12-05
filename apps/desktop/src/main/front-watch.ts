@@ -45,6 +45,8 @@ export interface FrontWatchDeps {
   /** An open item came from a page or app link in this app, so its window's address is worth asking for. */
   readonly wantsAddress: (app: string | null) => boolean;
   readonly onArrived: (read: FrontRead) => void;
+  /** Every read that saw another app's window in front, the same window again too: where it is now. */
+  readonly onSeen?: (read: FrontRead) => void;
 }
 
 export interface FrontWatch {
@@ -100,6 +102,10 @@ export const createFrontWatch = (deps: FrontWatchDeps): FrontWatch => {
     }
 
     mine.seen = turn;
+
+    if (deps.allowed()) {
+      deps.onSeen?.(cheap);
+    }
 
     // An app the shelf holds a page from is told apart by its address, since a web app can keep one title on every page. Any other app is the same window while its title stays, and is never asked.
     const addressed = deps.wantsAddress(cheap.source.app);
