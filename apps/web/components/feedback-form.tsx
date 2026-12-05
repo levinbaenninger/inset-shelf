@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@inset/ui/components/button";
+import { Textarea } from "@inset/ui/components/textarea";
 import { cn } from "@inset/ui/lib/utils";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
@@ -9,9 +10,10 @@ import {
   FACE_LABELS,
   FACES,
   FeedbackLinkSchema,
+  LinkNotesSchema,
   MAX_NOTES,
 } from "@/lib/feedback";
-import type { Face, FeedbackLink } from "@/lib/feedback";
+import type { Face, FeedbackLink, LinkNote } from "@/lib/feedback";
 import { CONTACT_EMAIL } from "@/lib/site";
 import { useBrowserValue } from "@/lib/use-browser-value";
 
@@ -48,37 +50,61 @@ declare global {
 let link: FeedbackLink | null = null;
 
 /**
- * Where this tab keeps the notes while the form is open, so a reload (say, to
- * retry the bot check) doesn't lose them. sessionStorage stays in the browser
- * and ends with the tab.
+ * Where this tab keeps the notes and their codes while the form is open, so a
+ * reload (say, to retry the bot check) doesn't lose them. sessionStorage
+ * stays in the browser and ends with the tab.
  */
-const DRAFT_KEY = "inset-feedback-notes";
+const DRAFT_KEY = "inset-feedback-drafts";
 
-const keepDraft = (notes: string | null): void => {
+const keep = (notes: readonly LinkNote[] | null): void => {
   try {
     if (notes === null) {
       window.sessionStorage.removeItem(DRAFT_KEY);
     } else {
-      window.sessionStorage.setItem(DRAFT_KEY, notes);
+      window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify(notes));
     }
   } catch {
     // Storage blocked: the notes still show until the tab is reloaded.
   }
 };
 
-const savedDraft = (): string | undefined => {
+const kept = (): LinkNote[] => {
   try {
-    return window.sessionStorage.getItem(DRAFT_KEY) ?? undefined;
+    return LinkNotesSchema.parse(
+      JSON.parse(window.sessionStorage.getItem(DRAFT_KEY) ?? "[]")
+    );
   } catch {
-    return undefined;
+    return [];
   }
 };
 
 /**
+ * The notes after "#", in order: each note=… starts a note and the code=…
+ * after it is that note's code. A notes=… from an app before codes is a note
+ * without one. Null when the link has no notes.
+ */
+const linkNotes = (fragment: URLSearchParams): LinkNote[] | null => {
+  const notes: { text: string; code: string | null }[] = [];
+
+  for (const [key, value] of fragment) {
+    const last = notes.at(-1);
+
+    if (key === "note" || key === "notes") {
+      notes.push({ code: null, text: value });
+    } else if (key === "code" && last !== undefined && last.code === null) {
+      last.code = value;
+    }
+  }
+
+  return notes.length === 0 ? null : notes;
+};
+
+/**
  * Send Feedback's link, read once. The app's version, OS and channel come in
- * the query; the person's notes come after "#", which browsers never send to
- * a server, and are taken out of the address bar as soon as they are read.
- * They are kept in this tab's sessionStorage, so a reload shows them again.
+ * the query; the person's notes and their feedback codes come after "#",
+ * which browsers never send to a server, and are taken out of the address
+ * bar as soon as they are read. They are kept in this tab's sessionStorage,
+ * so a reload shows them again.
  */
 const readLink = (): FeedbackLink => {
   if (link !== null) {
@@ -86,18 +112,16 @@ const readLink = (): FeedbackLink => {
   }
 
   const { hash, pathname, search } = window.location;
-  const fragment = new URLSearchParams(hash.replace(/^#/u, ""));
-
-  const fromLink = fragment.get("notes");
-
-  if (fromLink !== null) {
-    keepDraft(fromLink);
-  }
+  const fromLink = linkNotes(new URLSearchParams(hash.replace(/^#/u, "")));
 
   link = FeedbackLinkSchema.parse({
     ...Object.fromEntries(new URLSearchParams(search)),
-    notes: fromLink ?? savedDraft(),
+    notes: fromLink ?? kept(),
   });
+
+  if (fromLink !== null) {
+    keep(link.notes);
+  }
 
   if (hash !== "") {
     window.history.replaceState(window.history.state, "", pathname + search);
@@ -142,23 +166,45 @@ type Status =
   | { readonly kind: "sent" }
   | { readonly kind: "failed"; readonly message: string };
 
-const appLine = (app: FeedbackLink): string | null => {
+const appLine = (app: FeedbackLink, coded: boolean): string | null => {
   const parts = [
     app.v === null ? null : `Inset Shelf ${app.v}`,
     app.channel === "nightly" ? "Nightly" : null,
     app.os,
+    coded ? "a random code for each note" : null,
   ].filter((part) => part !== null);
 
   return parts.length === 0 ? null : parts.join(" · ");
 };
 
+/** A note's text field: the note, and a key that stays with it while others are removed. */
+interface Draft extends LinkNote {
+  readonly key: string;
+}
+
+/** The link's notes as fields, or one empty field when it brought none. */
+const draftsOf = (notes: readonly LinkNote[]): readonly Draft[] =>
+  notes.length === 0
+    ? [{ code: null, key: "note-0", text: "" }]
+    : notes.map((note, index) => ({ ...note, key: `note-${index}` }));
+
 export const FeedbackForm = () => {
   const app = useBrowserValue(readLink, NO_LINK);
   // undefined until the person changes them: until then the link's values show.
   const [pickedFace, setPickedFace] = useState<Face | null | undefined>();
-  const [typedNotes, setTypedNotes] = useState<string | undefined>();
+
+  const [editedDrafts, setEditedDrafts] = useState<
+    readonly Draft[] | undefined
+  >();
+
   const face = pickedFace === undefined ? app.face : pickedFace;
-  const notes = typedNotes ?? app.notes;
+  const drafts = editedDrafts ?? draftsOf(app.notes);
+
+  // What goes: the notes with words in them, each with its own code.
+  const notes = drafts
+    .filter((draft) => draft.text.trim() !== "")
+    .map(({ code, text }) => ({ code, text }));
+
   const [token, setToken] = useState("");
   const [status, setStatus] = useState<Status>({ kind: "editing" });
   const widgetRef = useRef<HTMLDivElement>(null);
@@ -219,7 +265,7 @@ export const FeedbackForm = () => {
   }
 
   const send = async () => {
-    if (notes.trim() === "" && face === null) {
+    if (notes.length === 0 && face === null) {
       setStatus({
         kind: "failed",
         message: "Pick a face or write a few words.",
@@ -234,7 +280,6 @@ export const FeedbackForm = () => {
       const response = await fetch("/api/feedback", {
         body: JSON.stringify({
           channel: app.channel,
-          codes: app.codes,
           face,
           notes,
           os: app.os,
@@ -246,7 +291,7 @@ export const FeedbackForm = () => {
       });
 
       if (response.ok) {
-        keepDraft(null);
+        keep(null);
         setStatus({ kind: "sent" });
 
         return;
@@ -276,7 +321,15 @@ export const FeedbackForm = () => {
     setToken("");
   };
 
-  const details = appLine(app);
+  const edit = (next: readonly Draft[]) => {
+    setEditedDrafts(next);
+    keep(next.map(({ code, text }) => ({ code, text })));
+  };
+
+  const details = appLine(
+    app,
+    notes.some((note) => note.code !== null)
+  );
 
   return (
     <form
@@ -309,22 +362,65 @@ export const FeedbackForm = () => {
         </div>
       </fieldset>
 
-      <label className="grid gap-2">
-        <span className="font-medium text-neutral-950">
+      <fieldset>
+        <legend className="font-medium text-neutral-950">
           What would make it better?{" "}
           <span className="text-muted-foreground font-normal">(optional)</span>
-        </span>
-        <textarea
-          value={notes}
-          maxLength={MAX_NOTES}
-          rows={8}
-          onChange={(event) => {
-            setTypedNotes(event.target.value);
-            keepDraft(event.target.value);
-          }}
-          className="focus-visible:border-ring focus-visible:ring-ring/50 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-[15px] leading-6 text-neutral-900 outline-none focus-visible:ring-3"
-        />
-      </label>
+        </legend>
+        <div className="mt-3 grid gap-4">
+          {drafts.map((draft, index) => (
+            <div key={draft.key} className="grid gap-1.5">
+              <Textarea
+                aria-label={
+                  drafts.length === 1 ? "Your note" : `Note ${index + 1}`
+                }
+                value={draft.text}
+                maxLength={MAX_NOTES}
+                onChange={(event) => {
+                  edit(
+                    drafts.map((each) =>
+                      each.key === draft.key
+                        ? { ...each, text: event.target.value }
+                        : each
+                    )
+                  );
+                }}
+                className={cn(
+                  "border-neutral-200 bg-white px-3 text-[15px] leading-6 text-neutral-900 md:text-[15px]",
+                  drafts.length === 1 ? "min-h-52" : "min-h-24"
+                )}
+              />
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Remove note ${index + 1}`}
+                  onClick={() => {
+                    edit(drafts.filter((each) => each.key !== draft.key));
+                  }}
+                >
+                  Remove
+                </Button>
+              </div>
+            </div>
+          ))}
+          <div>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                edit([
+                  ...drafts,
+                  { code: null, key: crypto.randomUUID(), text: "" },
+                ]);
+              }}
+            >
+              Add a note
+            </Button>
+          </div>
+        </div>
+      </fieldset>
 
       <p className="text-muted-foreground text-[15px]">
         {details === null

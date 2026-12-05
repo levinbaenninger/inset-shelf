@@ -24,7 +24,34 @@ export const isFeedbackQuery = (query: string): boolean => {
 export const sendFeedbackLabel = (count: number): string =>
   count > 0 ? `Send Feedback… (${count})` : "Send Feedback…";
 
+/**
+ * Letters and digits that can't be mistaken for each other: no 0, O, 1 or I.
+ * 32 of them, so each random byte picks one evenly.
+ */
+const CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+const CODE_LENGTH = 6;
+
+/** A feedback code as the feedback page accepts it: FB- and 4 to 8 letters or digits. */
+const FEEDBACK_CODE = /^FB-[A-Z0-9]{4,8}$/u;
+
+/**
+ * A new random code for one note, e.g. FB-7K3Q9M. It goes with the note to
+ * the Inset team; when a change ships because of it, the release notes list
+ * it, and only this computer knows whose it is.
+ */
+export const newFeedbackCode = (): string => {
+  const bytes = crypto.getRandomValues(new Uint8Array(CODE_LENGTH));
+
+  return `FB-${Array.from(bytes, (byte) => CODE_ALPHABET[byte % CODE_ALPHABET.length]).join("")}`;
+};
+
 const FeedbackNoteSchema = z.object({
+  // Notes saved before codes existed get one as they are read.
+  code: z
+    .string()
+    .regex(FEEDBACK_CODE)
+    .catch(() => newFeedbackCode()),
   createdAt: z.string(),
   id: z.string().min(1).max(64),
   text: z.string().max(10_000),
@@ -44,20 +71,21 @@ export type FeedbackFile = z.infer<typeof FeedbackFileSchema>;
 
 export const EMPTY_FEEDBACK: FeedbackFile = { pending: [], sent: [] };
 
-const SEPARATOR = "\n\n";
+/** One note as Send Feedback's link carries it: its text, and its code beside it. */
+export type BatchNote = Pick<FeedbackNote, "code" | "id" | "text">;
 
 /**
- * The waiting notes that go into one link, oldest first, joined for the form's
- * text field. `rest` is what didn't fit of a single note too long for the
- * link; it stays waiting for the next Send.
+ * The waiting notes that go into one link, oldest first, each with its own
+ * code, so the form shows them apart and the inbox keeps them apart. `rest` is
+ * what didn't fit of a single note too long for the link; it stays waiting for
+ * the next Send, under the same code.
  */
 export interface FeedbackBatch {
-  readonly text: string;
-  readonly ids: readonly string[];
+  readonly notes: readonly BatchNote[];
   readonly rest: string;
 }
 
-export const NO_BATCH: FeedbackBatch = { ids: [], rest: "", text: "" };
+export const NO_BATCH: FeedbackBatch = { notes: [], rest: "" };
 
 /** The longest start of `text` that still fits, found by halving. */
 const longestFit = (text: string, fits: (text: string) => boolean): number => {
@@ -79,46 +107,43 @@ const longestFit = (text: string, fits: (text: string) => boolean): number => {
 };
 
 /**
- * `fits` says whether a text still fits the link: on Windows a link opened in
- * the browser must stay under about 2,000 characters once encoded.
+ * `fits` says whether these notes still fit the link: on Windows a link opened
+ * in the browser must stay under about 2,000 characters once encoded.
  */
 export const feedbackBatch = (
   pending: readonly FeedbackNote[],
-  fits: (text: string) => boolean
+  fits: (notes: readonly BatchNote[]) => boolean
 ): FeedbackBatch => {
-  const [first, ...others] = pending;
+  const [first, ...others] = pending.map(({ code, id, text }) => ({
+    code,
+    id,
+    text: text.trim(),
+  }));
 
   if (first === undefined) {
     return NO_BATCH;
   }
 
-  const head = first.text.trim();
-
-  if (!fits(head)) {
-    const cut = longestFit(head, fits);
+  if (!fits([first])) {
+    const cut = longestFit(first.text, (text) => fits([{ ...first, text }]));
 
     return cut === 0
       ? NO_BATCH
       : {
-          ids: [first.id],
-          rest: head.slice(cut).trim(),
-          text: head.slice(0, cut),
+          notes: [{ ...first, text: first.text.slice(0, cut) }],
+          rest: first.text.slice(cut).trim(),
         };
   }
 
-  const ids = [first.id];
-  let text = head;
+  const notes = [first];
 
   for (const note of others) {
-    const next = `${text}${SEPARATOR}${note.text.trim()}`;
-
-    if (!fits(next)) {
+    if (!fits([...notes, note])) {
       break;
     }
 
-    ids.push(note.id);
-    text = next;
+    notes.push(note);
   }
 
-  return { ids, rest: "", text };
+  return { notes, rest: "" };
 };

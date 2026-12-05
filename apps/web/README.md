@@ -26,7 +26,7 @@ The app's **Send Feedback…** opens `/feedback` with the version, OS and channe
 
 | Route | Who | What |
 | --- | --- | --- |
-| `POST /api/feedback` | the page, with a Turnstile token | `{ face?, notes?, version?, os?, channel?, codes?, turnstile }` → `201 { id }` |
+| `POST /api/feedback` | the page, with a Turnstile token | `{ face?, notes?: [{ text, code? }], version?, os?, channel?, turnstile }` → `201 { submissionId }`; one entry per note, sharing the `submission_id` and face (a face alone is one entry with no text) |
 | `GET /api/feedback?after=<seq>&status=<status>&limit=<n>` | triage, `Authorization: Bearer $FEEDBACK_INBOX_TOKEN` | entries oldest first, at most 500, and `next` to page on |
 | `POST /api/feedback/triage` | triage, same token | `{ entries: [{ id, status, theme?, issue? }] }`; status is `new`, `digested`, `linked`, `ignored` or `noise` |
 

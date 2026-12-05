@@ -62,7 +62,60 @@ export interface ReleaseChange {
   readonly kind: ReleaseChangeKind;
   readonly title: string;
   readonly text: string;
+  /**
+   * The codes of the feedback that asked for it. Each app knows only the
+   * codes it sent, so the codes say nothing about who sent them.
+   */
+  readonly requestedBy?: readonly string[];
 }
+
+/** Who asked for a change: this person, with what they wrote, or other people. */
+export type ReleaseChangeAsk =
+  | { readonly by: "you"; readonly notes: readonly string[] }
+  | { readonly by: "others" };
+
+/** A change as the What's new card and the Changelog show it: who asked for it, in place of the codes. */
+export interface ShownReleaseChange extends Omit<ReleaseChange, "requestedBy"> {
+  readonly ask?: ReleaseChangeAsk;
+}
+
+export interface ShownRelease {
+  readonly version: string;
+  readonly changes: readonly ShownReleaseChange[];
+}
+
+/**
+ * The releases as a page shows them. `yours` gives what this person wrote
+ * with a feedback code, or undefined when the code isn't theirs; without it,
+ * every change with codes was asked for by others. The codes themselves stay
+ * in this process.
+ */
+export const showReleases = (
+  releases: readonly Pick<ReleaseNotes, "version" | "changes">[],
+  yours?: (code: string) => string | undefined
+): readonly ShownRelease[] =>
+  releases.map(({ changes, version }) => ({
+    changes: changes.map(({ requestedBy = [], ...change }) => {
+      const notes = [
+        ...new Set(
+          requestedBy.flatMap((code) => {
+            const note = yours?.(code);
+
+            return note === undefined ? [] : [note];
+          })
+        ),
+      ];
+
+      if (notes.length > 0) {
+        return { ...change, ask: { by: "you", notes } };
+      }
+
+      return requestedBy.length > 0
+        ? { ...change, ask: { by: "others" } }
+        : change;
+    }),
+    version,
+  }));
 
 /** The kinds in the order they are shown, with their heading; `minor` ones are shown quieter. */
 export const RELEASE_CHANGE_KINDS: readonly {
@@ -80,12 +133,12 @@ export interface ReleaseChangeGroup {
   readonly kind: ReleaseChangeKind;
   readonly label: string;
   readonly minor: boolean;
-  readonly changes: readonly ReleaseChange[];
+  readonly changes: readonly ShownReleaseChange[];
 }
 
 /** A release's changes by kind, in RELEASE_CHANGE_KINDS order, each in the order written; kinds without a change are left out. */
 export const groupReleaseChanges = (
-  changes: readonly ReleaseChange[]
+  changes: readonly ShownReleaseChange[]
 ): readonly ReleaseChangeGroup[] =>
   RELEASE_CHANGE_KINDS.flatMap((each) => {
     const of = changes.filter((change) => change.kind === each.kind);
@@ -130,7 +183,7 @@ export const countReleaseChanges = (
 /** The What's new card: every release since the one last seen, newest first. */
 export interface WhatsNewView {
   readonly title: string;
-  readonly releases: readonly Pick<ReleaseNotes, "version" | "changes">[];
+  readonly releases: readonly ShownRelease[];
   /** Show Me runs the releases' walk: there are steps to show. */
   readonly tour: boolean;
   readonly collapsed: boolean;

@@ -675,6 +675,39 @@ const shownVersions = (tutorial: {
   tutorial.view("shelf").whatsNew?.releases.map((each) => each.version) ?? null;
 
 describe("What's new", () => {
+  it("marks a change this person asked for, and keeps the codes out of the view", async () => {
+    const store = memoryStore({ ...freshRecord(), notesSeen: "0.2.0" });
+    const newest = release("0.3.0");
+
+    const asked = {
+      ...newest,
+      changes: newest.changes.map((each) => ({
+        ...each,
+        requestedBy: ["FB-7K3Q9M"],
+      })),
+    };
+
+    const { tutorial } = await setUp({
+      store,
+      whatsNew: {
+        ...notesAt("0.3.0"),
+        releases: [asked, ...RELEASES.slice(1)],
+        yours: (code) => (code === "FB-7K3Q9M" ? "Capture is slow" : undefined),
+      },
+    });
+
+    expect(tutorial.view("shelf").whatsNew?.releases[0]?.changes).toStrictEqual(
+      [
+        {
+          ask: { by: "you", notes: ["Capture is slow"] },
+          kind: "feature",
+          text: "What 0.3.0 brings.",
+          title: "New in 0.3.0",
+        },
+      ]
+    );
+  });
+
   it("skips a fresh install, which has Getting started", async () => {
     const store = memoryStore();
     const { tutorial } = await setUp({ store, whatsNew: notesAt("0.3.0") });

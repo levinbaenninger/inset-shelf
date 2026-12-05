@@ -65,9 +65,15 @@ const Privacy = () => (
       The <a href="/feedback">feedback page</a> is the one part of this site
       that keeps what you send. When you press Send Feedback, it stores the face
       you picked, the text you wrote and, if you came from the app, the app’s
-      version, your system’s version, your update channel and any feedback codes
-      the app added. It stores no name, no email and no IP address. The app adds
-      nothing from your shelf, and sends nothing itself: it only opens the page.
+      version, your system’s version, your update channel and the random
+      feedback code the app gives each note. A code points to nobody: only your
+      copy of the app knows which codes are yours. When a change ships because
+      of a note, the release notes list its code, and your app marks that change
+      “You asked for this” without asking anyone. Each note is stored as its own
+      entry with its code, and the entries of one Send share the face and a
+      random id that groups them. It stores no name, no email and no IP address.
+      The app adds nothing from your shelf, and sends nothing itself: it only
+      opens the page.
     </p>
     <ul>
       <li>

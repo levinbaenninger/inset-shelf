@@ -39,7 +39,7 @@ const TRIAGE_STATUSES = [
 
 type ResponseBody =
   | { readonly error: string }
-  | { readonly id: string }
+  | { readonly submissionId: string }
   | { readonly updated: number }
   | { readonly entries: readonly Entry[]; readonly next: number | null };
 
@@ -170,49 +170,64 @@ const submit = async (
     return fail(403, "The check that you’re not a bot didn’t pass. Try again.");
   }
 
-  const { channel, codes, face, notes, os, version } = feedback.data;
-  const id = deps.newId();
+  const { channel, face, notes, os, version } = feedback.data;
+  const submissionId = deps.newId();
+  const createdAt = deps.now().toISOString();
 
-  await env.FEEDBACK_DB.prepare(
-    "INSERT INTO feedback (id, created_at, face, notes, app_version, os, channel, codes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-  )
-    .bind(
-      id,
-      deps.now().toISOString(),
-      face,
-      notes,
-      version,
-      os,
-      channel,
-      JSON.stringify(codes)
+  // One row per note, so triage can put each in its own theme; a face alone
+  // is one row with no text. All rows go in one batch, so all or none land.
+  await env.FEEDBACK_DB.batch(
+    (notes.length === 0 ? [{ code: null, text: "" }] : notes).map((note) =>
+      env.FEEDBACK_DB.prepare(
+        "INSERT INTO feedback (id, submission_id, created_at, face, notes, app_version, os, channel, codes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      ).bind(
+        deps.newId(),
+        submissionId,
+        createdAt,
+        face,
+        note.text,
+        version,
+        os,
+        channel,
+        JSON.stringify(note.code === null ? [] : [note.code])
+      )
     )
-    .run();
+  );
 
-  return json(201, { id });
+  return json(201, { submissionId });
 };
 
-/** An inbox entry as the triage workflow reads it; codes are stored as JSON text. */
-const RowSchema = z.object({
-  app_version: z.string().nullable(),
-  channel: z.string().nullable(),
-  codes: z.string().transform((text) => {
-    try {
-      return CodesSchema.parse(JSON.parse(text));
-    } catch {
-      return [];
-    }
-  }),
-  created_at: z.string(),
-  face: z.string().nullable(),
-  id: z.string(),
-  linked_issue: z.string().nullable(),
-  notes: z.string(),
-  os: z.string().nullable(),
-  seq: z.number(),
-  theme: z.string().nullable(),
-  triage_status: z.enum(TRIAGE_STATUSES),
-  triaged_at: z.string().nullable(),
-});
+/**
+ * An inbox entry as the triage workflow reads it: one note, with the code it
+ * came with (codes are stored as JSON text). Entries from one Send share a
+ * submission_id and its face.
+ */
+const RowSchema = z
+  .object({
+    app_version: z.string().nullable(),
+    channel: z.string().nullable(),
+    codes: z.string().transform((text) => {
+      try {
+        return CodesSchema.parse(JSON.parse(text));
+      } catch {
+        return [];
+      }
+    }),
+    created_at: z.string(),
+    face: z.string().nullable(),
+    id: z.string(),
+    linked_issue: z.string().nullable(),
+    notes: z.string(),
+    os: z.string().nullable(),
+    seq: z.number(),
+    submission_id: z.string().nullable(),
+    theme: z.string().nullable(),
+    triage_status: z.enum(TRIAGE_STATUSES),
+    triaged_at: z.string().nullable(),
+  })
+  // A row the previous Worker stored after migration 0002 ran, while it was
+  // still live, has no submission: it is one of its own, as 0002 made older rows.
+  .transform((row) => ({ ...row, submission_id: row.submission_id ?? row.id }));
 
 type Entry = z.infer<typeof RowSchema>;
 

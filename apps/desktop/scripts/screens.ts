@@ -1103,6 +1103,51 @@ const WHATS_NEW_RELEASES = [
   },
 ];
 
+/** A release with a change this person asked for, one other people asked for, and a fix they asked for that must not fold away. */
+const ASKED_RELEASES = [
+  {
+    changes: [
+      {
+        kind: "feature",
+        text: "Hold Option while you tap Shift twice to speak a note instead of typing it.",
+        title: "Spoken notes",
+      },
+      {
+        ask: {
+          by: "you",
+          notes: [
+            "Quick Capture takes a moment to appear after Double Shift. Could it open right away?",
+          ],
+        },
+        kind: "improvement",
+        text: "Quick Capture now opens as soon as you tap Shift twice, even right after the Mac wakes up.",
+        title: "Faster Quick Capture",
+      },
+      {
+        ask: { by: "others" },
+        kind: "improvement",
+        text: "Drag a section’s dot to put it where you want it.",
+        title: "Reorder sections",
+      },
+      {
+        ask: {
+          by: "you",
+          notes: ["Links I paste lose their page title."],
+        },
+        kind: "fix",
+        text: "Pasted links keep the page’s title.",
+        title: "Link titles",
+      },
+      {
+        kind: "fix",
+        text: "Screenshots on a second display no longer come out blank.",
+        title: "Second display screenshots",
+      },
+    ],
+    version: "0.6.0",
+  },
+];
+
 const tutorialView = (options: {
   readonly done?: number;
   readonly complete?: boolean;
@@ -1111,7 +1156,7 @@ const tutorialView = (options: {
   readonly active?: object | null;
   readonly hints?: readonly object[];
   readonly spotlight?: number | null;
-  readonly whatsNew?: "one" | "several";
+  readonly whatsNew?: "one" | "several" | "asked";
 }) => {
   const done = options.done ?? 0;
 
@@ -1146,10 +1191,11 @@ const tutorialView = (options: {
         ? null
         : {
             collapsed: false,
-            releases:
-              options.whatsNew === "one"
-                ? WHATS_NEW_RELEASES.slice(0, 1)
-                : WHATS_NEW_RELEASES,
+            releases: {
+              asked: ASKED_RELEASES,
+              one: WHATS_NEW_RELEASES.slice(0, 1),
+              several: WHATS_NEW_RELEASES,
+            }[options.whatsNew],
             request: 0,
             title: "What’s new",
             tour: true,
@@ -1228,6 +1274,33 @@ const shows = async (
   (await page.getByRole(role, { name }).isVisible())
     ? null
     : `no ${role} “${String(name)}”`;
+
+/** What's new and the Changelog with ASKED_RELEASES: this person's changes lead, both of them, with their notes. */
+const askedProblem = async (page: Page, alsoShown: string) =>
+  await firstProblem(page, [
+    async (on) => {
+      const first = await on
+        .locator("[aria-label='Version 0.6.0'] section")
+        .first()
+        .getAttribute("aria-label");
+
+      return first === "You asked for this"
+        ? null
+        : `this person's changes must come first (${first ?? "none"})`;
+    },
+    async (on) => {
+      const titles = await on
+        .locator("[data-asked='you'] li > span:first-child")
+        .allInnerTexts();
+
+      return titles.join(",") === "Faster Quick Capture,Link titles"
+        ? null
+        : `both asked-for changes must lead, the fix too (${titles.join(",")})`;
+    },
+    async (on) => await showsText(on, "“Links I paste lose their page title.”"),
+    async (on) => await showsText(on, "Requested by users"),
+    async (on) => await showsText(on, alsoShown),
+  ]);
 
 const showsText = async (page: Page, text: string): Promise<string | null> =>
   (await page.getByText(text, { exact: true }).isVisible())
@@ -24506,6 +24579,17 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
+    // Changes from this person's feedback lead, with what they wrote; others' feedback gets a quieter tag.
+    check: async (page) => await askedProblem(page, "Also 1 fix"),
+    data: {
+      tutorial: tutorialView({ checklist: false, whatsNew: "asked" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    layoutCheck: true,
+    name: "tutorial-whats-new-asked",
+    page: "shelf",
+  },
+  {
     check: async (page) =>
       await firstProblem(page, [
         async (on) => await showsText(on, "Getting started"),
@@ -26527,6 +26611,18 @@ const SCENES: readonly Scene[] = [
       view: { current: "0.2.0", releases: WHATS_NEW_RELEASES },
     },
     name: "changelog",
+    page: "changelog",
+  },
+  {
+    check: async (page) =>
+      await askedProblem(page, "Second display screenshots"),
+    data: {
+      view: {
+        current: "0.6.0",
+        releases: [...ASKED_RELEASES, ...WHATS_NEW_RELEASES],
+      },
+    },
+    name: "changelog-asked",
     page: "changelog",
   },
   {

@@ -17,7 +17,7 @@ These files belong in a **separate private repository** (`levinbaenninger/inset-
 3. A separate job gets that output as `work/digest.json`; `post-digest.mjs` checks it, opens the digest issue (a checkbox per proposal, the proposal data embedded in the body) and marks the entries `digested` or `noise` in the inbox.
 4. Lorin ticks proposals and comments `/apply`. `apply.mjs` creates the issues with labels, issue type, Priority and Effort, or the comments, adds the feedback codes, marks the entries `linked` (with the issue) or `ignored`, and reports back on the digest. Running `/apply` again only carries out newly ticked proposals.
 
-Entries are never deleted; the inbox keeps each one with its theme and linked issue for statistics.
+Each entry is one note with its own code. The notes of one Send share a `submission_id` and its face, and the digest counts that face once per submission in each theme. Entries are never deleted; the inbox keeps each one with its theme and linked issue for statistics.
 
 ## Setup in the private repository
 

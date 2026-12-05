@@ -7,6 +7,7 @@ import type {
   TutorialTask,
   TutorialView,
 } from "@shared/tutorial";
+import { showReleases } from "@shared/tutorial";
 
 import { freshRecord } from "./store";
 import type { TutorialRecord, TutorialStore } from "./store";
@@ -34,6 +35,8 @@ export interface TutorialWhatsNew {
   readonly releases: readonly ReleaseNotes[];
   /** The card's title, "What's new". */
   readonly title: string;
+  /** What this person wrote with a feedback code, when the code is theirs: their changes say "You asked for this". */
+  readonly yours?: (code: string) => string | undefined;
 }
 
 export interface TutorialDeps {
@@ -203,7 +206,7 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
 
     return {
       collapsed: saved.notesFolded === notes.current,
-      releases: releases.map(({ changes, version }) => ({ changes, version })),
+      releases: showReleases(releases, notes.yours),
       request: notesRequest,
       title: notes.title,
       tour: releases.some((each) => each.spotlight.length > 0),

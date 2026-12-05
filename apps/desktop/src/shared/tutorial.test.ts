@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { countReleaseChanges, groupReleaseChanges } from "./tutorial";
+import {
+  countReleaseChanges,
+  groupReleaseChanges,
+  showReleases,
+} from "./tutorial";
 import type { ReleaseChange, ReleaseChangeKind } from "./tutorial";
 
 const change = (kind: ReleaseChangeKind, title: string): ReleaseChange => ({
@@ -65,5 +69,60 @@ describe(countReleaseChanges, () => {
         ])
       )
     ).toBe("1 new feature, 2 improvements and 2 security changes");
+  });
+});
+
+describe(showReleases, () => {
+  const mine = new Map([
+    ["FB-7K3Q9M", "Capture is slow"],
+    ["FB-X2C4VB", "Capture is too slow"],
+  ]);
+
+  const yours = (code: string) => mine.get(code);
+
+  it("quotes what this person wrote for a change they asked for", () => {
+    const [shown] = showReleases(
+      [
+        {
+          changes: [
+            {
+              ...change("improvement", "Faster capture"),
+              requestedBy: ["FB-AAAAAA", "FB-7K3Q9M", "FB-X2C4VB"],
+            },
+          ],
+          version: "0.6.0",
+        },
+      ],
+      yours
+    );
+
+    expect(shown?.changes).toStrictEqual([
+      {
+        ...change("improvement", "Faster capture"),
+        ask: { by: "you", notes: ["Capture is slow", "Capture is too slow"] },
+      },
+    ]);
+  });
+
+  it("says others asked when none of the codes is this person's, and nothing without codes", () => {
+    const [shown] = showReleases(
+      [
+        {
+          changes: [
+            { ...change("fix", "Fix A"), requestedBy: ["FB-AAAAAA"] },
+            { ...change("fix", "Fix B"), requestedBy: [] },
+            change("fix", "Fix C"),
+          ],
+          version: "0.6.0",
+        },
+      ],
+      yours
+    );
+
+    expect(shown?.changes).toStrictEqual([
+      { ...change("fix", "Fix A"), ask: { by: "others" } },
+      change("fix", "Fix B"),
+      change("fix", "Fix C"),
+    ]);
   });
 });

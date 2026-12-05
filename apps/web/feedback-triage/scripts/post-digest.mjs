@@ -56,10 +56,16 @@ const themes = digest.themes.map((theme, index) => {
   }
 
   const picked = entries.filter((entry) => entryIds.includes(entry.id));
+  // Every entry of a submission carries its face, so a face counts once per
+  // submission in a theme. A submission whose notes land in two themes counts
+  // in both: its face goes with each.
+  const faceOf = new Map(
+    picked.map((entry) => [entry.submission_id, entry.face])
+  );
   const faces = Object.fromEntries(
     FACES.map((face) => [
       face,
-      picked.filter((entry) => entry.face === face).length,
+      [...faceOf.values()].filter((each) => each === face).length,
     ])
   );
   const codes = [...new Set(picked.flatMap((entry) => entry.codes))];

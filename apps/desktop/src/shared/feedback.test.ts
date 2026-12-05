@@ -3,11 +3,14 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   feedbackBatch,
   isFeedbackQuery,
+  newFeedbackCode,
   NO_BATCH,
   sendFeedbackLabel,
 } from "./feedback";
+import type { BatchNote } from "./feedback";
 
 const note = (id: string, text: string) => ({
+  code: `FB-${id.toUpperCase().repeat(4)}`,
   createdAt: "2026-12-05T15:00:00.000Z",
   id,
   text,
@@ -36,34 +39,63 @@ describe(sendFeedbackLabel, () => {
   });
 });
 
+/** The notes' text, joined, stays within `limit` characters. */
 const upTo =
   (limit: number) =>
-  (text: string): boolean =>
-    text.length <= limit;
+  (notes: readonly BatchNote[]): boolean =>
+    notes.map((each) => each.text).join("").length <= limit;
+
+/** Each note's text and code, joined, stays within 15 characters. */
+const withCodes = (notes: readonly BatchNote[]): boolean =>
+  notes.map((each) => `${each.text}${each.code}`).join("").length <= 15;
+
+describe(newFeedbackCode, () => {
+  it("makes a new code the feedback page accepts, without look-alike characters", () => {
+    const codes = Array.from({ length: 200 }, newFeedbackCode);
+
+    expect(
+      codes.every((code) => /^FB-[2-9A-HJ-NP-Z]{6}$/u.test(code))
+    ).toBeTruthy();
+    expect(new Set(codes).size).toBe(codes.length);
+  });
+});
 
 describe(feedbackBatch, () => {
-  it("joins the notes that fit, oldest first", () => {
+  it("takes the notes that fit, oldest first, each with its own code", () => {
     expect(
       feedbackBatch(
         [note("a", " one "), note("b", "two"), note("c", "three")],
-        upTo(10)
+        upTo(6)
       )
-    ).toStrictEqual({ ids: ["a", "b"], rest: "", text: "one\n\ntwo" });
+    ).toStrictEqual({
+      notes: [
+        { code: "FB-AAAA", id: "a", text: "one" },
+        { code: "FB-BBBB", id: "b", text: "two" },
+      ],
+      rest: "",
+    });
   });
 
-  it("cuts a single note that is too long and keeps the rest", () => {
+  it("counts the codes toward what fits", () => {
+    expect(
+      feedbackBatch([note("a", "one"), note("b", "two")], withCodes)
+    ).toStrictEqual({
+      notes: [{ code: "FB-AAAA", id: "a", text: "one" }],
+      rest: "",
+    });
+  });
+
+  it("cuts a single note that is too long and keeps the rest under its code", () => {
     expect(feedbackBatch([note("a", "abc def")], upTo(4))).toStrictEqual({
-      ids: ["a"],
+      notes: [{ code: "FB-AAAA", id: "a", text: "abc " }],
       rest: "def",
-      text: "abc ",
     });
   });
 
   it("never cuts an emoji in half", () => {
     expect(feedbackBatch([note("a", "ab😀cd")], upTo(3))).toStrictEqual({
-      ids: ["a"],
+      notes: [{ code: "FB-AAAA", id: "a", text: "ab" }],
       rest: "😀cd",
-      text: "ab",
     });
   });
 

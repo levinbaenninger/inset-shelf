@@ -37,7 +37,7 @@ import type {
   ShelfDoc,
 } from "./shelf";
 import { TutorialActionSchema } from "./tutorial";
-import type { ReleaseNotes, TutorialView } from "./tutorial";
+import type { ShownRelease, TutorialView } from "./tutorial";
 
 export type Permission = "granted" | "missing" | "notNeeded";
 
@@ -1035,7 +1035,7 @@ export type ArchiveContract = typeof archiveContract;
 export interface ChangelogView {
   /** The version installed, as package.json writes it. */
   readonly current: string;
-  readonly releases: readonly Pick<ReleaseNotes, "version" | "changes">[];
+  readonly releases: readonly ShownRelease[];
 }
 
 export const changelogContract = defineContract({
