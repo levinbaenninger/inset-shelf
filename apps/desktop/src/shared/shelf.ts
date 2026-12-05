@@ -730,6 +730,8 @@ export type MainOp =
       readonly description?: string;
       /** Target section; falls back to the active section when omitted or unknown. */
       readonly sectionId?: SectionId;
+      /** The new item's id, when main picks it; an id already on the shelf adds nothing. */
+      readonly id?: ItemId;
     }
   /** A new entry holding these pictures or files: at least one, at most ATTACHMENTS_MAX. */
   | {
@@ -1122,7 +1124,7 @@ const addText = (
 ): OpResult => {
   const text = op.text.slice(0, TEXT_MAX);
 
-  if (text.trim() === "") {
+  if (text.trim() === "" || doc.items.some((item) => item.id === op.id)) {
     return unchanged(doc);
   }
 
@@ -1135,7 +1137,7 @@ const addText = (
     description: (op.description ?? "").trim().slice(0, DESCRIPTION_MAX),
     done: false,
     html: op.html !== null && op.html.length <= HTML_MAX ? op.html : null,
-    id: env.newItemId(),
+    id: op.id ?? env.newItemId(),
     // Only links the stored shelf accepts, so one odd link never makes it unreadable.
     links:
       op.html === null

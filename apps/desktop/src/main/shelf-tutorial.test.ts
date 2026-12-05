@@ -1,15 +1,17 @@
+import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { resolveShortcuts } from "@shared/keybindings";
 import { shelfMenu } from "@shared/menus";
-import { ItemIdSchema } from "@shared/shelf";
+import { emptyShelf, ItemIdSchema, SectionIdSchema } from "@shared/shelf";
 import type { ItemId } from "@shared/shelf";
 import { shortcutLabels } from "@shared/shortcut";
 import { DRAWING_TOOL_KEYS, shortcutSheet } from "@shared/shortcuts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { HELP_URL } from "./app-menu";
+import { createShelfController } from "./shelf-controller";
 import {
   removeShelfExamples,
   SHELF_TASK_IDS,
@@ -17,7 +19,10 @@ import {
   shelfHints,
   shelfSpotlight,
   shelfTasks,
+  shelfTutorialExamples,
 } from "./shelf-tutorial";
+import type { TutorialRecord, TutorialStore } from "./tutorial/store";
+import { createTutorial } from "./tutorial/tutorial";
 
 /** Every key the app answers, as its Keyboard Shortcuts sheet and labels write them for the system. */
 const realKeys = (mac: boolean): ReadonlySet<string> => {
@@ -192,6 +197,173 @@ describe(removeShelfExamples, () => {
 
     await expect(removeShelfExamples(ids, failing)).resolves.toStrictEqual([]);
     expect(failing.items.size).toBe(0);
+  });
+});
+
+/** A shelf whose saves always land, as the examples' first launch had it. */
+const savingShelf = () => {
+  let next = 0;
+
+  const id = () =>
+    `00000000-0000-4000-8000-${String((next += 1)).padStart(12, "0")}`;
+
+  return createShelfController({
+    deleteAttachment: async () => {
+      await Promise.resolve();
+    },
+    env: {
+      newItemId: () => ItemIdSchema.parse(id()),
+      newSectionId: () => SectionIdSchema.parse(id()),
+      now: () => new Date("2026-12-04T10:00:00.000Z"),
+    },
+    initial: emptyShelf(SectionIdSchema.parse(id())),
+    restore: async () => await Promise.resolve(false),
+    save: async () => await Promise.resolve({ ok: true }),
+    setTimer: () => () => {},
+    status: {
+      floatOnTop: true,
+      keys: "granted",
+      problem: null,
+      quitPrompt: null,
+      readOnly: false,
+      saveError: null,
+      selectionCapture: true,
+    },
+  });
+};
+
+/** The tutorial on a first run, as the app starts it, with the examples for these keys. */
+const firstRunTutorial = (
+  controller: ReturnType<typeof savingShelf>,
+  store: TutorialStore,
+  captureSelection: string
+) =>
+  createTutorial({
+    doneText: "",
+    examples: shelfTutorialExamples({
+      controller,
+      examples: () =>
+        shelfExamples(true, resolveShortcuts({ captureSelection }, true)),
+    }),
+    firstRun: async () => await Promise.resolve(true),
+    hints: () => [],
+    home: "shelf",
+    onChange: () => {},
+    pageVisible: () => true,
+    spotlight: [],
+    store,
+    tasks: () => [],
+    title: "",
+  });
+
+/** A first run whose tutorial record never saved, after it added the examples. */
+const failedFirstRun = async (
+  controller: ReturnType<typeof savingShelf>
+): Promise<void> => {
+  const failed = firstRunTutorial(
+    controller,
+    {
+      read: async () => await Promise.resolve(null),
+      write: async () => {
+        await Promise.reject(new Error("The disk is full."));
+      },
+    },
+    "DoubleShift"
+  );
+
+  await failed.load();
+  await failed.settled();
+};
+
+/** The next launch, still the first run, with other capture keys chosen in setup since. */
+const resumedFirstRun = async (
+  controller: ReturnType<typeof savingShelf>
+): Promise<ReturnType<typeof firstRunTutorial>> => {
+  let saved: TutorialRecord | null = null;
+
+  const resumed = firstRunTutorial(
+    controller,
+    {
+      read: async () => await Promise.resolve(saved),
+      write: async (next) => {
+        saved = next;
+        await Promise.resolve();
+      },
+    },
+    "DoubleControl"
+  );
+
+  await resumed.load();
+
+  return resumed;
+};
+
+const removeExamples = async (
+  tutorial: ReturnType<typeof firstRunTutorial>
+): Promise<void> => {
+  tutorial.act("shelf", { kind: "removeExamples" });
+  await tutorial.settled();
+};
+
+const texts = (controller: ReturnType<typeof savingShelf>) =>
+  controller.snapshot().doc.items.map((item) => item.text);
+
+describe(shelfTutorialExamples, () => {
+  it("adds the examples once when the tutorial's record failed to save, and removes them all", async () => {
+    const controller = savingShelf();
+
+    await failedFirstRun(controller);
+
+    const added = texts(controller);
+    const resumed = await resumedFirstRun(controller);
+
+    expect([added.length, texts(controller)]).toStrictEqual([4, added]);
+
+    await removeExamples(resumed);
+
+    expect(texts(controller)).toStrictEqual([]);
+  });
+
+  it("keeps a note the user wrote in an example's words", async () => {
+    const controller = savingShelf();
+
+    await failedFirstRun(controller);
+
+    const [, checkMeOff] = texts(controller);
+
+    controller.apply({
+      context: null,
+      html: null,
+      text: checkMeOff ?? "",
+      type: "addText",
+      via: "typed",
+    });
+
+    await removeExamples(await resumedFirstRun(controller));
+
+    expect(texts(controller)).toStrictEqual([checkMeOff]);
+  });
+
+  it("removes an example the user edited", async () => {
+    const controller = savingShelf();
+
+    await failedFirstRun(controller);
+
+    const [first] = controller.snapshot().doc.items;
+
+    controller.apply({
+      id: first?.id ?? ItemIdSchema.parse(randomUUID()),
+      text: "My own words now",
+      type: "editText",
+    });
+
+    const resumed = await resumedFirstRun(controller);
+
+    expect(texts(controller)).toHaveLength(4);
+
+    await removeExamples(resumed);
+
+    expect(texts(controller)).toStrictEqual([]);
   });
 });
 

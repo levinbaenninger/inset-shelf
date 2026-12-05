@@ -301,6 +301,25 @@ describe(applyOp, () => {
     });
   });
 
+  it("adds text under the id main picks, once", () => {
+    const id = ItemIdSchema.parse(uuid(90));
+
+    const note = (text: string): MainOp => ({
+      context: null,
+      html: null,
+      id,
+      text,
+      type: "addText",
+      via: "typed",
+    });
+
+    const { doc } = apply(start, [note("First"), note("Second")]);
+
+    expect(doc.items.map((item) => [item.id, item.text])).toStrictEqual([
+      [id, "First"],
+    ]);
+  });
+
   it("adds text with a description and target section, falling back to activeSectionId for unknown sections", () => {
     const e = env();
 

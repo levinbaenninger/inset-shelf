@@ -66,7 +66,13 @@ export interface OnboardingDeps {
   /** Done's buttons: start using the app, and a walkthrough when the app has one. */
   readonly handOff: HandOff;
   readonly mac: boolean;
+  /**
+   * Outside macOS there is nothing to allow. True still shows Welcome and
+   * Done there on a first run, for choices the app offers on Done.
+   */
+  readonly outsideMac?: boolean;
   readonly osMajor: number;
+  /** Asked for on macOS only. */
   readonly permissions: readonly PermissionEntry[];
   readonly checks: PermissionChecks;
   readonly store: OnboardingStore;
@@ -119,8 +125,10 @@ export interface Onboarding {
 }
 
 export const createOnboarding = (deps: OnboardingDeps): Onboarding => {
+  const entries = deps.mac ? deps.permissions : [];
+
   const config: FlowConfig = {
-    permissions: deps.permissions.map((entry) => entry.id),
+    permissions: entries.map((entry) => entry.id),
   };
 
   let step: OnboardingStep = WELCOME;
@@ -153,7 +161,7 @@ export const createOnboarding = (deps: OnboardingDeps): Onboarding => {
     appName: deps.appName,
     focus,
     handOff: deps.handOff,
-    permissions: deps.permissions.map((entry) => ({
+    permissions: entries.map((entry) => ({
       features: entry.features ?? [],
       id: entry.id,
       listName: listName(entry.id, deps.osMajor),
@@ -312,6 +320,7 @@ export const createOnboarding = (deps: OnboardingDeps): Onboarding => {
         config,
         granted,
         mac: deps.mac,
+        outsideMac: deps.outsideMac ?? false,
         ranBefore: await deps.ranBefore(),
         saved,
       });
@@ -322,7 +331,10 @@ export const createOnboarding = (deps: OnboardingDeps): Onboarding => {
 
       if (decision.kind === "none") {
         settled = true;
-        endedAs = saved?.status === "skipped" ? "skipped" : "finished";
+        endedAs =
+          saved !== null && saved !== "unreadable" && saved.status === "skipped"
+            ? "skipped"
+            : "finished";
 
         return false;
       }

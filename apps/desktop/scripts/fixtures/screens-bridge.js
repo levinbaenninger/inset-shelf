@@ -672,16 +672,60 @@ if (page === "picker") {
 }
 
 if (page === "onboarding") {
+  // `setup`: Inset Shelf's own choices; a change is pushed back, as main does.
+  let setup = data.setup ?? { openAtLogin: false };
+
+  /** The system changes a choice outside the app, as Startup apps can: nothing is pushed. */
+  globalThis.__changeSetup = (change) => {
+    setup = { ...setup, ...change };
+  };
+
+  // While held, reads of the choices wait for `__releaseSetup()`, then answer as the system has them by then.
+  let heldReads = null;
+
+  globalThis.__holdSetup = () => {
+    heldReads = [];
+  };
+
+  globalThis.__releaseSetup = () => {
+    const waiting = heldReads ?? [];
+
+    heldReads = null;
+
+    for (const answer of waiting) {
+      answer();
+    }
+  };
+
+  const readSetup = () => {
+    if (heldReads === null) {
+      return Promise.resolve(setup);
+    }
+
+    const { promise, resolve } = Promise.withResolvers();
+
+    heldReads.push(() => {
+      resolve(setup);
+    });
+
+    return promise;
+  };
+
   globalThis.insetOnboarding = withFallback(
     {
       allow: logged("allow", nothing),
       back: logged("back", nothing),
       finish: logged("finish", nothing),
       fitHeight: nothing,
+      getSetup: readSetup,
       getView: resolved(data.view),
       next: logged("next", nothing),
       on,
       reopen: logged("reopen", nothing),
+      setOpenAtLogin: logged("setOpenAtLogin", (openAtLogin) => {
+        setup = { ...setup, openAtLogin };
+        globalThis.__emit("setup", setup);
+      }),
       skip: logged("skip", nothing),
       startDrag: logged("startDrag", nothing),
     },

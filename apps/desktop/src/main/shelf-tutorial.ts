@@ -11,6 +11,8 @@ import type {
 } from "@shared/tutorial";
 
 import { HELP_URL } from "./app-menu";
+import type { ShelfController } from "./shelf-controller";
+import type { TutorialExamples } from "./tutorial/tutorial";
 
 /**
  * Inset Shelf's part of the in-app tutorial kit (src/main/tutorial/): its
@@ -218,9 +220,14 @@ export const shelfSpotlight = (mac: boolean): readonly SpotlightStep[] => {
 };
 
 export interface ExampleItem {
+  /** The same on every install: the shelf file itself marks an example, whatever its words become. */
+  readonly id: ItemId;
   readonly text: string;
   readonly context: ItemContext | null;
 }
+
+const exampleId = (n: number): ItemId =>
+  ItemIdSchema.parse(`e8a30000-0000-4000-8000-00000000000${n}`);
 
 /** The first run's example items, oldest first: each one is itself a thing to try. */
 export const shelfExamples = (
@@ -232,6 +239,7 @@ export const shelfExamples = (
   return [
     {
       context: null,
+      id: exampleId(1),
       text:
         keys.capture === null
           ? "Select any text in another app and save it here with the keys you choose in Keyboard Shortcuts"
@@ -239,10 +247,12 @@ export const shelfExamples = (
     },
     {
       context: null,
+      id: exampleId(2),
       text: "Check me off: click the circle or press Space",
     },
     {
       context: null,
+      id: exampleId(3),
       text: `Copy me back with ${keys.copy}, or drag me into another app`,
     },
     {
@@ -253,9 +263,69 @@ export const shelfExamples = (
         title: "Inset Shelf user guide",
         url: HELP_URL,
       },
+      id: exampleId(4),
       text: "Saved from a web page: the line below says where, and opens it again",
     },
   ];
+};
+
+/**
+ * The tutorial's examples on Inset Shelf. A first run whose tutorial record
+ * failed to save comes back to `seed`: the examples it added are found on
+ * the shelf by their ids and tracked again, never added twice.
+ */
+export const shelfTutorialExamples = (deps: {
+  readonly controller: Pick<
+    ShelfController,
+    "apply" | "item" | "persisted" | "snapshot"
+  >;
+  readonly examples: () => readonly ExampleItem[];
+}): TutorialExamples => {
+  const { controller } = deps;
+
+  return {
+    exists: (id) => {
+      const parsed = ItemIdSchema.safeParse(id);
+
+      return parsed.success && controller.item(parsed.data) !== undefined;
+    },
+    remove: async (ids) =>
+      await removeShelfExamples(ids, {
+        has: (id) => controller.item(id) !== undefined,
+        remove: (id) => {
+          controller.apply({ id, type: "remove" });
+        },
+        saved: async () => {
+          const written = await controller.persisted(controller.snapshot().rev);
+
+          return written.ok;
+        },
+      }),
+    seed: () => {
+      const examples = deps.examples();
+
+      const added = examples
+        .filter((example) => controller.item(example.id) !== undefined)
+        .map((example) => example.id);
+
+      if (added.length > 0) {
+        return added;
+      }
+
+      return examples.flatMap((example) => {
+        const id = controller.apply({
+          context: example.context,
+          html: null,
+          id: example.id,
+          text: example.text,
+          type: "addText",
+          via: "typed",
+        });
+
+        return id === null ? [] : [id];
+      });
+    },
+  };
 };
 
 /** The shelf as removing the examples needs it. */

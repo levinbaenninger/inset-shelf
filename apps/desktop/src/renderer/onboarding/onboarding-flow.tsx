@@ -67,11 +67,14 @@ const WelcomeStep = ({ view }: { readonly view: OnboardingView }) => {
       lead={
         <div className="flex flex-col gap-2">
           <p>{view.tagline}</p>
-          <p>
-            {count === 0
-              ? "It has everything it needs from macOS."
-              : `It needs ${plural(count)} from macOS. You can skip any step.`}
-          </p>
+          {/* Outside macOS there is nothing to ask for. */}
+          {view.permissions.length === 0 ? null : (
+            <p>
+              {count === 0
+                ? "It has everything it needs from macOS."
+                : `It needs ${plural(count)} from macOS. You can skip any step.`}
+            </p>
+          )}
         </div>
       }
     >
@@ -113,7 +116,13 @@ const AccessStep = ({
   </>
 );
 
-const DoneStep = ({ view }: { readonly view: OnboardingView }) => {
+const DoneStep = ({
+  choices,
+  view,
+}: {
+  readonly view: OnboardingView;
+  readonly choices: ReactNode;
+}) => {
   const skipped = missing(view).filter((row) => row.features.length > 0);
 
   return (
@@ -132,6 +141,7 @@ const DoneStep = ({ view }: { readonly view: OnboardingView }) => {
           ))}
         </ul>
       )}
+      {choices}
     </>
   );
 };
@@ -311,16 +321,20 @@ const stepKey = (step: OnboardingStep): string => step.kind;
 /**
  * The permission onboarding: Welcome, Allow access, Done, one page each,
  * with Back after Welcome and a dot per page. Every page comes from the
- * view's plain data; the app adds the window's title.
+ * view's plain data; the app adds the window's title, and any choices of
+ * its own for Done.
  */
 export const OnboardingFlow = ({
   actions,
+  doneChoices = null,
   title,
   view,
 }: {
   readonly view: OnboardingView;
   readonly actions: OnboardingActions;
   readonly title: string;
+  /** Optional settings under Done's words, such as Open at Login: each takes effect as the user changes it. */
+  readonly doneChoices?: ReactNode;
 }) => {
   const { step } = view;
   const page = useFitHeight(actions.fitHeight);
@@ -348,7 +362,9 @@ export const OnboardingFlow = ({
         {step.kind === "access" ? (
           <AccessStep actions={actions} view={view} />
         ) : null}
-        {step.kind === "done" ? <DoneStep view={view} /> : null}
+        {step.kind === "done" ? (
+          <DoneStep choices={doneChoices} view={view} />
+        ) : null}
       </section>
       <footer className="flex h-14 shrink-0 items-center gap-2 border-t px-4">
         {step.kind === "welcome" ? null : (

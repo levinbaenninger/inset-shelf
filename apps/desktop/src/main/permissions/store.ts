@@ -1,14 +1,22 @@
+import { z } from "zod";
+
 import { OnboardingRecordSchema } from "./flow";
-import type { OnboardingRecord } from "./flow";
+import type { OnboardingRecord, SavedRecord } from "./flow";
 
 export interface OnboardingStore {
-  /** The saved record; null without one, or when it can't be read. */
-  readonly read: () => Promise<OnboardingRecord | null>;
+  readonly read: () => Promise<SavedRecord>;
   readonly write: (saved: OnboardingRecord) => Promise<void>;
 }
 
 /** An earlier write that failed doesn't stop the next: its caller heard about it. */
 const failedEarlier = (): null => null;
+
+const OlderRecordSchema = z.object({
+  version: z.number().lt(OnboardingRecordSchema.shape.version.value),
+});
+
+/** The error a read of a file that isn't there fails with. */
+const MissingFileSchema = z.object({ code: z.literal("ENOENT") });
 
 /** Reads and writes text files; the app's own atomic write fits. */
 export interface OnboardingFs {
@@ -26,14 +34,26 @@ export const createOnboardingStore = (
 
   return {
     read: async () => {
-      try {
-        const parsed = OnboardingRecordSchema.safeParse(
-          JSON.parse(await fs.readFile(file))
-        );
+      let text: string;
 
-        return parsed.success ? parsed.data : null;
+      try {
+        text = await fs.readFile(file);
+      } catch (error) {
+        return MissingFileSchema.safeParse(error).success ? null : "unreadable";
+      }
+
+      try {
+        const json: unknown = JSON.parse(text);
+        const parsed = OnboardingRecordSchema.safeParse(json);
+
+        if (parsed.success) {
+          return parsed.data;
+        }
+
+        // An older build's record is this one's to replace.
+        return OlderRecordSchema.safeParse(json).success ? null : "unreadable";
       } catch {
-        return null;
+        return "unreadable";
       }
     },
     write: async (saved) => {

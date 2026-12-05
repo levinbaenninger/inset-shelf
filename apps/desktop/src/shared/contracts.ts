@@ -959,9 +959,14 @@ export const pickerContract = defineContract({
 
 export type PickerContract = typeof pickerContract;
 
+/** Inset Shelf's own choices in setup, read from the system each time, as Settings reads them. */
+export interface SetupView {
+  readonly openAtLogin: boolean;
+}
+
 /** The first-run permission onboarding (src/main/permissions/, src/renderer/onboarding/). */
 export const onboardingContract = defineContract({
-  events: { view: event<OnboardingView>() },
+  events: { setup: event<SetupView>(), view: event<OnboardingView>() },
   global: "insetOnboarding",
   methods: {
     /** A row's Allow, or Waiting…, which asks again. */
@@ -972,11 +977,14 @@ export const onboardingContract = defineContract({
     finish: send(HandOffChoiceSchema),
     /** The page's height, so the window fits it without empty space. */
     fitHeight: send(z.number().int().min(120).max(1200)),
+    getSetup: invoke(z.void(), out<SetupView>()),
     getView: invoke(z.void(), out<OnboardingView>()),
     /** Get Started, Continue, →, or Not now on Allow access. */
     next: send(z.void()),
     /** Reopen to finish, for Screen Recording. */
     reopen: send(z.void()),
+    /** Done's Open at Login switch: the login item Settings changes too. */
+    setOpenAtLogin: send(z.boolean()),
     /** Not now on Welcome: the whole flow. */
     skip: send(z.void()),
     /** The app's tile, dragged into System Settings' list as the app bundle. */

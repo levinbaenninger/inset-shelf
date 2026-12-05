@@ -853,6 +853,14 @@ const onboardingView = (
 const NOTHING_ALLOWED = { accessibility: "allow", screen: "allow" } as const;
 const ALL_ALLOWED = { accessibility: "allowed", screen: "allowed" } as const;
 
+/** Setup on Windows: nothing to allow, so Welcome and Done. */
+const windowsOnboardingView = (current: "welcome" | "done") => ({
+  ...onboardingView(current, ALL_ALLOWED, ["welcome", "done"]),
+  focus: null,
+  permissions: [],
+  tile: null,
+});
+
 const PageHeightSchema = z.number();
 
 /** The window takes the page's height: so does the shot, which then shows what the user sees. */
@@ -2925,6 +2933,23 @@ const calls = async (page: Page, from = 0) => {
   );
 
   return all.slice(from);
+};
+
+/** Done's Open at Login switch shows `on`, and main heard exactly `sent`. */
+const openAtLoginIs = async (
+  page: Page,
+  on: boolean,
+  sent: readonly { readonly arg: boolean; readonly call: string }[]
+): Promise<string | null> => {
+  const shown = await page
+    .getByRole("switch", { name: "Open at Login" })
+    .isChecked();
+
+  const heard = await calls(page);
+
+  return shown === on && isDeepStrictEqual(heard, sent)
+    ? null
+    : `Open at Login must show ${on ? "on" : "off"} and change only on a click (shows ${shown ? "on" : "off"}, sent ${JSON.stringify(heard)})`;
 };
 
 /** The tutorial actions the page sent, each kind and id once: a page asks again until main answers. */
@@ -24303,7 +24328,7 @@ const SCENES: readonly Scene[] = [
     },
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await compact(on, 300),
+        async (on) => await compact(on, 380),
         async (on) => await dotsMatch(on, 3, "Step 3 of 3"),
         async (on) => await shows(on, "button", "Start Using Inset Shelf"),
         async (on) =>
@@ -24320,7 +24345,7 @@ const SCENES: readonly Scene[] = [
   {
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await compact(on, 340),
+        async (on) => await compact(on, 420),
         async (on) =>
           await showsText(on, "Allow Accessibility to use Double Shift."),
       ]),
@@ -24331,12 +24356,165 @@ const SCENES: readonly Scene[] = [
   {
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await compact(on, 300),
+        async (on) => await compact(on, 380),
         async (on) => await dotsMatch(on, 2, "Step 2 of 2"),
       ]),
     data: { view: onboardingView("done", ALL_ALLOWED, ["welcome", "done"]) },
     name: "onboarding-done-nothing-missing",
     page: "onboarding",
+  },
+  {
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await compact(on, 300),
+        async (on) => await dotsMatch(on, 2, "Step 1 of 2"),
+        async (on) =>
+          (await on.getByText(/macOS/u).count()) === 0
+            ? null
+            : "Welcome on Windows must not mention macOS",
+      ]),
+    data: { view: windowsOnboardingView("welcome") },
+    name: "onboarding-welcome-nothing-to-allow",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  {
+    // An earlier choice shows as it is, and setup sends nothing until the switch is clicked.
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await compact(on, 380),
+        async (on) => await openAtLoginIs(on, true, []),
+      ]),
+    data: {
+      setup: { openAtLogin: true },
+      view: onboardingView("done", ALL_ALLOWED),
+    },
+    name: "onboarding-done-open-at-login",
+    page: "onboarding",
+  },
+  {
+    act: async (page) => {
+      await page.getByRole("switch", { name: "Open at Login" }).click();
+    },
+    check: async (page) =>
+      await firstProblem(page, [
+        async (on) => await compact(on, 380),
+        async (on) => await dotsMatch(on, 2, "Step 2 of 2"),
+        async (on) =>
+          await openAtLoginIs(on, true, [
+            { arg: true, call: "setOpenAtLogin" },
+          ]),
+      ]),
+    data: {
+      setup: { openAtLogin: false },
+      view: windowsOnboardingView("done"),
+    },
+    name: "onboarding-done-open-at-login-click",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  {
+    // Open at Login changed in Startup apps while setup was open: Done shows it, and the click turns it back.
+    act: async (page) => {
+      await page.evaluate("globalThis.__changeSetup({ openAtLogin: false })");
+      await page.evaluate(
+        `globalThis.__emit("view", ${JSON.stringify(windowsOnboardingView("done"))})`
+      );
+      await page.getByRole("switch", { name: "Open at Login" }).waitFor();
+    },
+    check: async (page) => {
+      const onDone = await openAtLoginIs(page, false, []);
+
+      if (onDone !== null) {
+        return `on reaching Done: ${onDone}`;
+      }
+
+      // Back from Startup apps, which turned it on again.
+      await page.evaluate("globalThis.__changeSetup({ openAtLogin: true })");
+      await page.evaluate('window.dispatchEvent(new Event("focus"))');
+      await page.waitForTimeout(100);
+
+      const onFocus = await openAtLoginIs(page, true, []);
+
+      if (onFocus !== null) {
+        return `on coming back to the window: ${onFocus}`;
+      }
+
+      await page.getByRole("switch", { name: "Open at Login" }).click();
+
+      return await openAtLoginIs(page, false, [
+        { arg: false, call: "setOpenAtLogin" },
+      ]);
+    },
+    data: {
+      setup: { openAtLogin: true },
+      view: windowsOnboardingView("welcome"),
+    },
+    name: "onboarding-done-open-at-login-changed-outside",
+    page: "onboarding",
+    platforms: ["windows"],
+  },
+  {
+    // A slow read of the login item: the switch waits for it, so a click can't act on the value from before.
+    act: async (page) => {
+      await page.evaluate("globalThis.__changeSetup({ openAtLogin: false })");
+      await page.evaluate("globalThis.__holdSetup()");
+      await page.evaluate(
+        `globalThis.__emit("view", ${JSON.stringify(windowsOnboardingView("done"))})`
+      );
+      await page.getByRole("switch", { name: "Open at Login" }).waitFor();
+    },
+    check: async (page) => {
+      const toggle = page.getByRole("switch", { name: "Open at Login" });
+
+      /** While the read is out the switch takes no click; once it lands, it shows `on` and is free again. */
+      const waitsForRead = async (on: boolean, when: string) => {
+        if (!(await toggle.isDisabled())) {
+          return `${when}: the switch must wait for the login item`;
+        }
+
+        await toggle.click({ force: true });
+        await page.evaluate("globalThis.__releaseSetup()");
+        await page.waitForTimeout(100);
+
+        if (await toggle.isDisabled()) {
+          return `${when}: the switch must be free once the login item is read`;
+        }
+
+        const shown = await openAtLoginIs(page, on, []);
+
+        return shown === null ? null : `${when}: ${shown}`;
+      };
+
+      const onDone = await waitsForRead(false, "on reaching Done");
+
+      if (onDone !== null) {
+        return onDone;
+      }
+
+      await page.evaluate("globalThis.__changeSetup({ openAtLogin: true })");
+      await page.evaluate("globalThis.__holdSetup()");
+      await page.evaluate('window.dispatchEvent(new Event("focus"))');
+
+      const onFocus = await waitsForRead(true, "on coming back to the window");
+
+      if (onFocus !== null) {
+        return onFocus;
+      }
+
+      await toggle.click();
+
+      return await openAtLoginIs(page, false, [
+        { arg: false, call: "setOpenAtLogin" },
+      ]);
+    },
+    data: {
+      setup: { openAtLogin: true },
+      view: windowsOnboardingView("welcome"),
+    },
+    name: "onboarding-done-open-at-login-slow-read",
+    page: "onboarding",
+    platforms: ["windows"],
   },
   {
     act: async (page) => {

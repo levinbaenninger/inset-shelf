@@ -77,6 +77,13 @@ export const OnboardingRecordSchema = z.object({
 
 export type OnboardingRecord = z.output<typeof OnboardingRecordSchema>;
 
+/**
+ * What the record file holds: a record, null when there is no file, or
+ * `unreadable` when the file is there but isn't a record this build knows,
+ * such as one a newer build wrote. Launch never writes over that one.
+ */
+export type SavedRecord = OnboardingRecord | "unreadable" | null;
+
 export const record = (
   status: OnboardingRecord["status"],
   step: OnboardingStep
@@ -105,18 +112,25 @@ export type LaunchDecision =
  * marked done without showing it, since the app's banners already cover
  * a missing permission; a flow left active, by a quit or the reopen
  * Screen Recording asks for, goes on where it was. Elsewhere it only sets
- * the flag.
+ * the flag, unless the app shows the flow outside macOS too.
  */
 export const decideLaunch = (input: {
   readonly mac: boolean;
-  readonly saved: OnboardingRecord | null;
+  /** Outside macOS the flow still shows on a first run, with nothing to allow. */
+  readonly outsideMac: boolean;
+  readonly saved: SavedRecord;
   readonly ranBefore: boolean;
   readonly config: FlowConfig;
   readonly granted: Granted;
 }): LaunchDecision => {
   const { saved } = input;
 
-  if (!input.mac) {
+  // A record this build can't read, perhaps a newer build's, stays as it is.
+  if (saved === "unreadable") {
+    return { kind: "none", write: null };
+  }
+
+  if (!input.mac && !input.outsideMac) {
     return {
       kind: "none",
       write: saved === null ? record("finished", DONE) : null,
