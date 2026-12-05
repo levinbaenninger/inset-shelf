@@ -76,6 +76,11 @@ const submenu = (
   return Array.isArray(menu) ? menu : [];
 };
 
+const windowRoles = (mac: boolean) =>
+  submenu(appMenuTemplate(state, actions, mac), "Window").map(
+    (entry) => entry.role
+  );
+
 const appMenuLabels = (setUpPermissions: boolean) =>
   submenu(
     appMenuTemplate({ ...state, setUpPermissions }, actions),
@@ -350,5 +355,10 @@ describe(appMenuTemplate, () => {
       label: "Float on Top",
       type: "checkbox",
     });
+  });
+
+  it("offers Minimize in the Window menu on macOS only", () => {
+    expect(windowRoles(true)).toContain("minimize");
+    expect(windowRoles(false)).not.toContain("minimize");
   });
 });

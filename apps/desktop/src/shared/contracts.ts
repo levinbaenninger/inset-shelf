@@ -52,7 +52,7 @@ export interface ShelfStatus {
   readonly readOnly: boolean;
   /** A capture or paste could not be completed. */
   readonly problem: string | null;
-  /** The shelf floats above other windows; Window › Float on Top, or the shelf's ⋯ on Windows. */
+  /** The shelf floats above other windows; the shelf's ⋯ › Float on Top, and Window › Float on Top on macOS. */
   readonly floatOnTop: boolean;
   /** A quit is held because changes couldn't reach the disk; the shelf asks what to do. */
   readonly quitPrompt: QuitPrompt | null;

@@ -118,7 +118,7 @@ describe("Inset Shelf's tutorial", () => {
       const stop = shelfSpotlight(mac).find((step) => step.id === "menu");
 
       const labels = new Set(
-        shelfMenu(mac ? null : { floatOnTop: false }).flatMap((entry) =>
+        shelfMenu({ floatOnTop: false, menuBar: mac }).flatMap((entry) =>
           entry.kind === "choice" ? [entry.label.replace("…", "")] : []
         )
       );

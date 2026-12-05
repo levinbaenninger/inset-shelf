@@ -120,15 +120,25 @@ const keyOf = (
   return binding === null ? {} : { accelerator: binding };
 };
 
+/** What the shelf's ⋯ shows: Float on Top's state, and whether the app has a menu bar (macOS). */
+export interface ShelfMenuState {
+  readonly floatOnTop: boolean;
+  readonly menuBar: boolean;
+}
+
+/** macOS, with Float on Top off: what the shelf's ⋯ shows by default. */
+const MAC_SHELF_MENU: ShelfMenuState = { floatOnTop: false, menuBar: true };
+
 /**
  * The ⋯ at the top of the shelf, and a right-click on empty space: start a
- * section, open Settings, open the docs. Without a menu bar (`windowMenu`, on
- * Windows) it also holds what the Window and Help menus would: Float on Top
- * and the tutorial. A window link (+, ⇧⌘L) and Keyboard Shortcuts (⌘/, the
- * Help menu, the tray) have their own ways in.
+ * section, Float on Top, open Settings, open the docs. Float on Top is here on
+ * every system and in every icon place, so it is always in one spot. Without
+ * a menu bar (Windows) it also holds what the Help menu would: the tutorial.
+ * A window link (+, ⇧⌘L) and Keyboard Shortcuts (⌘/, the Help menu, the
+ * tray) have their own ways in.
  */
 export const shelfMenu = (
-  windowMenu: { readonly floatOnTop: boolean } | null = null,
+  state: ShelfMenuState = MAC_SHELF_MENU,
   keys: ShortcutMap = DEFAULT_KEYS
 ): readonly MenuEntry[] => [
   {
@@ -154,18 +164,14 @@ export const shelfMenu = (
     label: "Archive",
   },
   SEPARATOR,
-  ...(windowMenu === null
-    ? []
-    : [
-        {
-          checked: windowMenu.floatOnTop,
-          choice: { kind: "setFloatOnTop", on: !windowMenu.floatOnTop },
-          enabled: true,
-          kind: "choice",
-          label: "Float on Top",
-        } as const,
-        SEPARATOR,
-      ]),
+  {
+    checked: state.floatOnTop,
+    choice: { kind: "setFloatOnTop", on: !state.floatOnTop },
+    enabled: true,
+    kind: "choice",
+    label: "Float on Top",
+  },
+  SEPARATOR,
   {
     ...keyOf(keys, "settings"),
     choice: { kind: "openSettings" },
@@ -173,7 +179,7 @@ export const shelfMenu = (
     kind: "choice",
     label: "Settings",
   },
-  ...(windowMenu === null
+  ...(state.menuBar
     ? []
     : [
         {

@@ -814,7 +814,7 @@ const start = async (): Promise<void> => {
     save: store.save,
     setTimer,
     status: {
-      floatOnTop: true,
+      floatOnTop: false,
       keys: keyPermission(true, permissions.granted("accessibility")),
       problem: store.recovered,
       quitPrompt: null,
@@ -5016,9 +5016,11 @@ const start = async (): Promise<void> => {
     refreshTray();
     refreshAppMenu();
   });
-  // A click on the Dock icon brings the shelf back.
+  // A click on the Dock icon brings the shelf back: a minimized one where it was, keeping its keyboard focus.
   app.on("activate", () => {
-    if (!shelf.isVisible()) {
+    if (shelf.isMinimized()) {
+      shelf.restore();
+    } else if (!shelf.isVisible()) {
       void showShelf();
     }
   });
@@ -5029,8 +5031,12 @@ const start = async (): Promise<void> => {
   toast.onView((view) => {
     toastServer.emit("view", view);
   });
-  shelf.onShown((bounds) => {
-    shelfServer.emit("shown", null);
+  shelf.onShown((bounds, how) => {
+    // Restored from the taskbar or the Dock, the keyboard stays where it was in the shelf.
+    if (how === "opened") {
+      shelfServer.emit("shown", null);
+    }
+
     toast.send({ type: "shelfShown" });
     e2eLog("shelfShown", {
       bounds,

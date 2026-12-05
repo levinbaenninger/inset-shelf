@@ -366,7 +366,14 @@ export const appMenuTemplate = (
         label: "Float on Top",
         type: "checkbox",
       },
-      ...(mac ? [SEPARATOR, { role: "front" } as const] : []),
+      ...(mac
+        ? [
+            SEPARATOR,
+            { role: "minimize" } as const,
+            SEPARATOR,
+            { role: "front" } as const,
+          ]
+        : []),
     ],
   },
   {

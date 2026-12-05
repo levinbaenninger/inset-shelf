@@ -53,6 +53,7 @@ import { useSavedColors } from "@/shared/saved-colors";
 
 import { ChatLookups } from "./chat-lookups";
 import { KnownEditors } from "./known-editors";
+import { checkboxAria } from "./menu-check";
 import { useShortcuts } from "./use-shortcuts";
 
 type ColorsEntry = Extract<MenuEntry, { readonly kind: "colors" }>;
@@ -343,6 +344,7 @@ const Entries = ({
       case "choice": {
         return (
           <DropdownMenuItem
+            {...checkboxAria(entry.checked)}
             disabled={!entry.enabled}
             key={entry.label}
             onSelect={() => {
@@ -642,8 +644,11 @@ export interface OpenMenu extends MenuAnchor {
   readonly target: MenuTarget;
 }
 
-/** Without a menu bar, the shelf's own menu holds Float on Top and Help. */
-const windowMenu = (floatOnTop: boolean) => (isMac ? null : { floatOnTop });
+/** The shelf's own menu holds Float on Top everywhere, and the tutorial where there is no menu bar. */
+const shelfMenuState = (floatOnTop: boolean) => ({
+  floatOnTop,
+  menuBar: isMac,
+});
 
 /** The entries for a target, or null once it is gone. */
 const entriesFor = (
@@ -655,7 +660,7 @@ const entriesFor = (
   chatLookups: boolean
 ): readonly MenuEntry[] | null => {
   if (target.kind === "shelf") {
-    return shelfMenu(windowMenu(floatOnTop), keys);
+    return shelfMenu(shelfMenuState(floatOnTop), keys);
   }
 
   if (target.kind === "items") {
@@ -806,7 +811,7 @@ export const ShelfMenu = ({
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
       <MenuContent
         align="end"
-        entries={shelfMenu(windowMenu(floatOnTop), keys)}
+        entries={shelfMenu(shelfMenuState(floatOnTop), keys)}
         keys={shelfMenuKeys(keys)}
         onChoose={onChoose}
         onClose={() => {
