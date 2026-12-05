@@ -9,8 +9,9 @@ import { ReleaseChanges } from "./release-changes";
 
 /**
  * What's new at the top of the list, once after an update: the changes of
- * every release since the one last seen, as one list, newest first. Show Me
- * spotlights the new controls. New features and improvements lead, at most
+ * every release since the one last seen, as one list, newest first, each
+ * change by its title alone with its text a click away. Show Me spotlights
+ * the new controls. New features and improvements lead, at most
  * five of them, with the rest a click away in the Changelog; fixes and
  * security changes fold away under them. Closing it keeps it closed until the
  * next update; Help › What's New brings it back.

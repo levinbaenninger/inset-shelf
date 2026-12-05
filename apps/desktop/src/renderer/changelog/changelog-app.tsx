@@ -28,7 +28,7 @@ const Releases = ({ view }: { readonly view: ChangelogView }) =>
                 </span>
               ) : null}
             </h2>
-            <ReleaseChanges changes={release.changes} />
+            <ReleaseChanges changes={release.changes} fullText />
           </section>
         </li>
       ))}

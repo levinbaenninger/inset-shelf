@@ -10,7 +10,9 @@ import type { ReleaseNotes } from "@shared/tutorial";
  * release can't ship without one.
  *
  * Write for someone glancing at a card between tasks:
- * - A title of two to four words that names the change.
+ * - A title of two to four words that names the change, and makes sense
+ *   without its text: What's new lists titles alone, and opens a change's
+ *   text only when it is clicked.
  * - One short sentence: what they can do now, and where. Name the control,
  *   not the implementation. No "now", no marketing words.
  * - Give each change its kind: a `feature` (something new to try), an
