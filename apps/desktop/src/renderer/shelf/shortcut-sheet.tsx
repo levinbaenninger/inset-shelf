@@ -302,6 +302,17 @@ export const ShortcutSheet = ({
   const view = useShortcutsView();
   const [recording, setRecording] = useState<ShortcutId | null>(null);
   const [problem, setProblem] = useState<RowProblem | null>(null);
+  const [wasOpen, setWasOpen] = useState(open);
+
+  // Recording ends as the sheet closes, however it closes: New Note closes it from outside.
+  if (open !== wasOpen) {
+    setWasOpen(open);
+
+    if (!open) {
+      setRecording(null);
+      setProblem(null);
+    }
+  }
 
   const changedIds = SHORTCUT_IDS.filter(
     (id) => view.keys[id] !== SHORTCUTS[id].default
@@ -336,15 +347,6 @@ export const ShortcutSheet = ({
 
   useRecorder(recording, save, stopRecording);
 
-  const onOpen = (next: boolean): void => {
-    if (!next) {
-      setRecording(null);
-      setProblem(null);
-    }
-
-    onOpenChange(next);
-  };
-
   const problemFor = (id: ShortcutId): string | null => {
     if (problem?.id === id) {
       return problem.message;
@@ -356,7 +358,7 @@ export const ShortcutSheet = ({
   };
 
   return (
-    <Dialog.Root onOpenChange={onOpen} open={open}>
+    <Dialog.Root onOpenChange={onOpenChange} open={open}>
       <Dialog.Portal>
         <Dialog.Overlay className="data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 fixed inset-0 z-50 bg-black/40 duration-100" />
         <Dialog.Content

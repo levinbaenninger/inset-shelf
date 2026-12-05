@@ -337,10 +337,6 @@ export const shelfContract = defineContract({
     ...attachmentMethods,
     /** Getting Started in the ⋯ menu (Windows): the checklist comes back. */
     gettingStarted: send(z.void()),
-    /** Show Me Around in the ⋯ menu (Windows): the walkthrough. */
-    showMeAround: send(z.void()),
-    /** What's New in the ⋯ menu (Windows): the card comes back. */
-    whatsNew: send(z.void()),
     /** Changelog in the ⋯ menu (Windows), or What's new's All Releases: every release's changes, in their own window. */
     openChangelog: send(z.void()),
     /**

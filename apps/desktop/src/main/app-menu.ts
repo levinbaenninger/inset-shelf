@@ -53,10 +53,6 @@ export interface AppMenuActions {
   readonly setUpPermissions: () => void;
   /** Help › Getting Started: the checklist comes back on the shelf. */
   readonly gettingStarted: () => void;
-  /** Help › Show Me Around: the spotlight walkthrough of the shelf. */
-  readonly showMeAround: () => void;
-  /** Help › What's New: the latest release's changes come back on the shelf. */
-  readonly whatsNew: () => void;
   /** Help › Changelog: every release's changes, in their own window. */
   readonly changelog: () => void;
   readonly openArchive: () => void;
@@ -372,8 +368,6 @@ export const appMenuTemplate = (
         label: "Keyboard Shortcuts",
       },
       { click: actions.gettingStarted, label: "Getting Started" },
-      { click: actions.showMeAround, label: "Show Me Around" },
-      { click: actions.whatsNew, label: "What’s New" },
       { click: actions.changelog, label: "Changelog" },
       SEPARATOR,
       { click: actions.openHelp, label: "Inset Shelf Help" },

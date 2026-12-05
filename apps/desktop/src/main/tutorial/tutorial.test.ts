@@ -142,9 +142,6 @@ const setUp = async (
       log.push(`shown ${shown.id}`);
     },
     pageVisible: (page) => !hidden.has(page),
-    spotlight: [
-      { anchor: "list", id: "list", text: "Your list.", title: "The shelf" },
-    ],
     store,
     tasks: () => TASKS,
     doneText: "All done.",
@@ -352,11 +349,14 @@ describe(createTutorial, () => {
     expect(bubbles()).toMatchObject({ picker: "free", shelf: "free" });
   });
 
-  it("holds every hint while the walkthrough runs, and drops one not yet drawn", async () => {
-    const { act, bubbles, tutorial } = await setUp();
+  it("holds every hint while a release's walk runs, and drops one not yet drawn", async () => {
+    const { act, bubbles, tutorial } = await setUp({
+      store: memoryStore({ ...freshRecord(), notesSeen: "0.2.0" }),
+      whatsNew: notesAt("0.3.0"),
+    });
 
     act("picker", { id: "picker", kind: "requestHint" });
-    tutorial.showMeAround();
+    act("shelf", { kind: "whatsNewTour" });
 
     expect({
       bubbles: bubbles(),
@@ -685,16 +685,16 @@ describe("What's new", () => {
     }).toStrictEqual({ seen: "0.3.0", shown: null });
   });
 
-  it("shows every release since the one last seen, newest first, in place of the checklist", async () => {
+  it("shows every release since the one last seen, newest first, beside the checklist", async () => {
     const store = memoryStore({ ...freshRecord(), notesSeen: "0.1.5" });
     const { tutorial } = await setUp({ store, whatsNew: notesAt("0.3.0") });
 
     expect({
-      checklist: tutorial.view("shelf").checklist,
+      checklist: tutorial.view("shelf").checklist?.title,
       elsewhere: tutorial.view("picker").whatsNew,
       shown: shownVersions(tutorial),
     }).toStrictEqual({
-      checklist: null,
+      checklist: "Getting started",
       elsewhere: null,
       shown: ["0.3.0", "0.2.0"],
     });
@@ -740,15 +740,20 @@ describe("What's new", () => {
     expect(shownVersions(stable.tutorial)).toStrictEqual(["0.3.0"]);
   });
 
-  it("stays until closed, across restarts, then gives the checklist back", async () => {
+  it("keeps the badge across restarts until its changes are seen, then never again", async () => {
     const store = memoryStore({ ...freshRecord(), notesSeen: "0.2.0" });
     const first = await setUp({ store, whatsNew: notesAt("0.3.0") });
 
-    expect(shownVersions(first.tutorial)).toStrictEqual(["0.3.0"]);
+    await first.tutorial.settled();
+
+    expect({
+      seen: store.saved()?.notesSeen,
+      shown: shownVersions(first.tutorial),
+    }).toStrictEqual({ seen: "0.2.0", shown: ["0.3.0"] });
 
     const again = await setUp({ store, whatsNew: notesAt("0.3.0") });
 
-    again.act("shelf", { kind: "dismissWhatsNew" });
+    again.act("shelf", { kind: "whatsNewSeen" });
     await again.tutorial.settled();
 
     expect({
@@ -785,16 +790,7 @@ describe("What's new", () => {
     expect(shownVersions(later.tutorial)).toBeNull();
   });
 
-  it("comes back from Help › What's New with the newest release once closed", async () => {
-    const store = memoryStore({ ...freshRecord(), notesSeen: "0.3.0" });
-    const { tutorial } = await setUp({ store, whatsNew: notesAt("0.3.0") });
-
-    tutorial.showWhatsNew();
-
-    expect(shownVersions(tutorial)).toStrictEqual(["0.3.0"]);
-  });
-
-  it("walks the shown releases' new controls, and has no Show Me without any", async () => {
+  it("walks the shown releases' new controls and counts them as seen, and has no Show Me without any", async () => {
     const store = memoryStore({ ...freshRecord(), notesSeen: "0.1.5" });
 
     const { act, tutorial } = await setUp({
@@ -805,10 +801,17 @@ describe("What's new", () => {
     expect(tutorial.view("shelf").whatsNew?.tour).toBeTruthy();
 
     act("shelf", { kind: "whatsNewTour" });
+    await tutorial.settled();
 
-    expect(
-      tutorial.view("shelf").spotlight?.steps.map((step) => step.id)
-    ).toStrictEqual(["step-0.3.0-0"]);
+    expect({
+      seen: store.saved()?.notesSeen,
+      shown: shownVersions(tutorial),
+      steps: tutorial.view("shelf").spotlight?.steps.map((step) => step.id),
+    }).toStrictEqual({
+      seen: "0.3.0",
+      shown: null,
+      steps: ["step-0.3.0-0"],
+    });
 
     const quiet = await setUp({
       store: memoryStore({ ...freshRecord(), notesSeen: "0.1.5" }),
@@ -832,42 +835,6 @@ describe("What's new", () => {
     });
 
     expect(shownVersions(tutorial)).toStrictEqual(["0.3.0"]);
-  });
-
-  it("keeps a folded card folded for its release only, and unfolds it from the menu", async () => {
-    const store = memoryStore({ ...freshRecord(), notesSeen: "0.1.5" });
-    const first = await setUp({ store, whatsNew: notesAt("0.2.0") });
-
-    first.act("shelf", { collapsed: true, kind: "collapseWhatsNew" });
-    await first.tutorial.settled();
-
-    const again = await setUp({ store, whatsNew: notesAt("0.2.0") });
-
-    expect(again.tutorial.view("shelf").whatsNew?.collapsed).toBeTruthy();
-
-    again.act("shelf", { kind: "dismissWhatsNew" });
-    await again.tutorial.settled();
-
-    const next = await setUp({ store, whatsNew: notesAt("0.3.0") });
-
-    expect(next.tutorial.view("shelf").whatsNew?.collapsed).toBeFalsy();
-
-    next.act("shelf", { collapsed: true, kind: "collapseWhatsNew" });
-    next.tutorial.showWhatsNew();
-
-    expect(next.tutorial.view("shelf").whatsNew?.collapsed).toBeFalsy();
-  });
-
-  it("counts each menu request, so the page can bring the card into view", async () => {
-    const store = memoryStore({ ...freshRecord(), notesSeen: "0.2.0" });
-    const { tutorial } = await setUp({ store, whatsNew: notesAt("0.3.0") });
-
-    expect(tutorial.view("shelf").whatsNew?.request).toBe(0);
-
-    tutorial.showWhatsNew();
-    tutorial.showWhatsNew();
-
-    expect(tutorial.view("shelf").whatsNew?.request).toBe(2);
   });
 
   it("keeps What's new seen through Reset Tutorial", async () => {

@@ -44,10 +44,6 @@ export type MenuChoice =
   | { readonly kind: "openHelp" }
   /** The tutorial's checklist comes back (Windows, where there is no Help menu). */
   | { readonly kind: "gettingStarted" }
-  /** The tutorial's walkthrough (Windows, where there is no Help menu). */
-  | { readonly kind: "showMeAround" }
-  /** What's new comes back (Windows, where there is no Help menu). */
-  | { readonly kind: "whatsNew" }
   /** Every release's changes, in the Changelog window (Windows, where there is no Help menu). */
   | { readonly kind: "changelog" }
   | { readonly kind: "copy"; readonly id: ItemId }
@@ -173,18 +169,6 @@ export const shelfMenu = (
           enabled: true,
           kind: "choice",
           label: "Getting Started",
-        } as const,
-        {
-          choice: { kind: "showMeAround" },
-          enabled: true,
-          kind: "choice",
-          label: "Show Me Around",
-        } as const,
-        {
-          choice: { kind: "whatsNew" },
-          enabled: true,
-          kind: "choice",
-          label: "What’s New",
         } as const,
         {
           choice: { kind: "changelog" },

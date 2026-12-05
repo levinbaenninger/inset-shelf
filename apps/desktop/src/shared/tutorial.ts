@@ -42,7 +42,7 @@ export interface TutorialHint {
   readonly task: string | null;
 }
 
-/** One stop of the spotlight walkthrough. A step whose anchor isn't on screen is skipped. */
+/** One stop of a release's spotlight walk. A step whose anchor isn't on screen is skipped. */
 export interface SpotlightStep {
   readonly id: string;
   readonly anchor: string;
@@ -57,7 +57,7 @@ export interface SpotlightStep {
  */
 export type ReleaseChangeKind = "feature" | "improvement" | "fix" | "security";
 
-/** One change a release brings, as the What's new card lists it. */
+/** One change a release brings, as What's new lists it. */
 export interface ReleaseChange {
   readonly kind: ReleaseChangeKind;
   readonly title: string;
@@ -153,18 +153,12 @@ export const countReleaseChanges = (
     : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1) ?? ""}`;
 };
 
-/** The What's new card: every release since the one last seen, newest first. */
+/** The What's new badge: every release since the one last seen, newest first. */
 export interface WhatsNewView {
   readonly title: string;
   readonly releases: readonly Pick<ReleaseNotes, "version" | "changes">[];
   /** Show Me runs the releases' walk: there are steps to show. */
   readonly tour: boolean;
-  readonly collapsed: boolean;
-  /**
-   * Changes each time Help › What's New asks for the card: the page brings
-   * it into view then, out of a search or details. 0 when it opened by itself.
-   */
-  readonly request: number;
 }
 
 export interface ChecklistTaskView extends TutorialTask {
@@ -201,13 +195,13 @@ export interface TutorialView {
   readonly hints: readonly TutorialHint[];
   /** The one bubble showing anywhere, when it is on this page. */
   readonly active: ShownHint | null;
-  /** A bubble shows on another page, or the walkthrough runs: this page asks for no hint. */
+  /** A bubble shows on another page, or a walk runs: this page asks for no hint. */
   readonly busy: boolean;
-  /** The checklist, on the page that has it; null when closed, or while What's new shows. */
+  /** The checklist, on the page that has it; null when closed. */
   readonly checklist: ChecklistView | null;
-  /** What's new after an update, on the page that has the checklist; null when closed. */
+  /** What's new after an update, on the page that has the checklist; null once seen. */
   readonly whatsNew: WhatsNewView | null;
-  /** The walkthrough, on the page that runs it; `seq` changes with every start. */
+  /** A release's walk, on the page that runs it; `seq` changes with every start. */
   readonly spotlight: {
     readonly seq: number;
     readonly steps: readonly SpotlightStep[];
@@ -241,10 +235,9 @@ export const TutorialActionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("dismissChecklist") }),
   z.object({ kind: z.literal("removeExamples") }),
   z.object({ kind: z.literal("spotlightDone") }),
-  z.object({ collapsed: z.boolean(), kind: z.literal("collapseWhatsNew") }),
-  /** What's new's close button: it doesn't come back by itself until the next update. */
-  z.object({ kind: z.literal("dismissWhatsNew") }),
-  /** What's new's Show Me: the walk of the new controls. */
+  /** What's new was opened and closed: the badge goes until the next update. */
+  z.object({ kind: z.literal("whatsNewSeen") }),
+  /** What's new's Show Me: the walk of the new controls, which counts as seen too. */
   z.object({ kind: z.literal("whatsNewTour") }),
 ]);
 

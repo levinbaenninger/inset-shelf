@@ -32,7 +32,7 @@ export interface TutorialWhatsNew {
   /** The running version, x.y.z. */
   readonly current: string;
   readonly releases: readonly ReleaseNotes[];
-  /** The card's title, "What's new". */
+  /** The badge's title, "What's new". */
   readonly title: string;
 }
 
@@ -40,8 +40,7 @@ export interface TutorialDeps {
   /** Functions, since the texts follow settings such as the user's own shortcuts: read again on every view. */
   readonly tasks: () => readonly TutorialTask[];
   readonly hints: () => readonly TutorialHint[];
-  readonly spotlight: readonly SpotlightStep[];
-  /** The page that shows the checklist and runs the walkthrough: the app's main window. */
+  /** The page that shows the checklist and What's new, and runs a release's walk: the app's main window. */
   readonly home: string;
   /** The checklist's title, "Getting started". */
   readonly title: string;
@@ -73,13 +72,6 @@ export interface Tutorial {
   readonly pageClosed: (page: string) => void;
   /** Help › Getting Started: the checklist comes back. */
   readonly showChecklist: () => void;
-  /** Done's Show Me Around and Help › Show Me Around. */
-  readonly showMeAround: () => void;
-  /**
-   * Help › What's New: the card comes back, with the releases not yet
-   * closed, else the newest release.
-   */
-  readonly showWhatsNew: () => void;
   readonly walking: () => boolean;
   readonly tips: () => boolean;
   /** Settings › Show tips. */
@@ -111,9 +103,8 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
   let walkSeq = 0;
   // The checklist says "all done" from the moment the last task is done until it is closed.
   let celebrating = false;
-  // What's new shows the releases after this one, while open; set at load or by Help › What's New.
+  // What's new shows the releases after this one until they are seen; set at load.
   let notesSince: string | null = null;
-  let notesRequest = 0;
 
   const taskList = (): readonly TutorialTask[] => deps.tasks();
 
@@ -202,9 +193,7 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
     }
 
     return {
-      collapsed: saved.notesFolded === notes.current,
       releases: releases.map(({ changes, version }) => ({ changes, version })),
-      request: notesRequest,
       title: notes.title,
       tour: releases.some((each) => each.spotlight.length > 0),
     };
@@ -227,12 +216,15 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
       });
   };
 
-  const startWalk = (steps: readonly SpotlightStep[]): void => {
-    walkSeq += 1;
-    walk = { seq: walkSeq, steps };
-    // The walkthrough takes the stage: a bubble showing now goes, and a hint not yet drawn can come back later.
-    active = null;
-    deps.onChange();
+  /** This release counts as seen; a newer one seen on a later install stays as it is. */
+  const markNotesSeen = (): void => {
+    if (
+      notes !== null &&
+      (saved.notesSeen === undefined ||
+        compareVersions(saved.notesSeen, notes.current) < 0)
+    ) {
+      change({ notesSeen: notes.current });
+    }
   };
 
   /** At load: the releases since the one last seen, when there are any and tips are on. */
@@ -255,12 +247,7 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
     }
 
     // Nothing to show, or tips are off: this release counts as seen, so turning tips on later doesn't bring it up.
-    if (
-      saved.notesSeen === undefined ||
-      compareVersions(saved.notesSeen, notes.current) < 0
-    ) {
-      change({ notesSeen: notes.current });
-    }
+    markNotesSeen();
   };
 
   const examplesShown = (): readonly string[] =>
@@ -274,14 +261,8 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
     const home = page === deps.home;
     const complete = allDone();
 
-    const whatsNew = home ? whatsNewView() : null;
-
-    // One card at a time: What's new comes first, and the checklist is back as it was once it closes.
     const checklistOpen =
-      home &&
-      whatsNew === null &&
-      !saved.checklistClosed &&
-      (complete ? celebrating : true);
+      home && !saved.checklistClosed && (complete ? celebrating : true);
 
     return {
       active:
@@ -316,7 +297,7 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
       hints: hintList().filter((hint) => hint.page === page && offered(hint)),
       spotlight:
         home && walk !== null ? { seq: walk.seq, steps: walk.steps } : null,
-      whatsNew,
+      whatsNew: home ? whatsNewView() : null,
     };
   };
 
@@ -357,31 +338,6 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
   const handlers = {
     collapse: (_page: string, action: Of<"collapse">) => {
       change({ collapsed: action.collapsed });
-      deps.onChange();
-    },
-    collapseWhatsNew: (_page: string, action: Of<"collapseWhatsNew">) => {
-      // Only this release's card stays folded: the next release's opens unfolded.
-      change({
-        notesFolded:
-          action.collapsed && notes !== null ? notes.current : undefined,
-      });
-
-      deps.onChange();
-    },
-    dismissWhatsNew: () => {
-      if (notes === null || notesSince === null) {
-        return;
-      }
-
-      notesSince = null;
-
-      if (
-        saved.notesSeen === undefined ||
-        compareVersions(saved.notesSeen, notes.current) < 0
-      ) {
-        change({ notesSeen: notes.current });
-      }
-
       deps.onChange();
     },
     dismissChecklist: () => {
@@ -463,12 +419,30 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
         deps.onChange();
       }
     },
+    whatsNewSeen: () => {
+      if (notesSince === null) {
+        return;
+      }
+
+      notesSince = null;
+      markNotesSeen();
+      deps.onChange();
+    },
     whatsNewTour: (page: string) => {
       const steps = notesTour();
 
-      if (page === deps.home && steps.length > 0) {
-        startWalk(steps);
+      if (page !== deps.home || steps.length === 0) {
+        return;
       }
+
+      // The walk shows what the changes describe: the badge has done its job.
+      notesSince = null;
+      markNotesSeen();
+      walkSeq += 1;
+      walk = { seq: walkSeq, steps };
+      // The walk takes the stage: a bubble showing now goes, and a hint not yet drawn can come back later.
+      active = null;
+      deps.onChange();
     },
     taskHint: (page: string, action: Of<"taskHint">) => {
       const task = tasks.get(action.id);
@@ -533,13 +507,8 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
         break;
       }
 
-      case "collapseWhatsNew": {
-        handlers.collapseWhatsNew(page, action);
-        break;
-      }
-
-      case "dismissWhatsNew": {
-        handlers.dismissWhatsNew();
+      case "whatsNewSeen": {
+        handlers.whatsNewSeen();
         break;
       }
 
@@ -626,7 +595,6 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
         ...freshRecord(),
         examples: saved.examples,
         examplesSeeded: saved.examplesSeeded,
-        notesFolded: saved.notesFolded,
         notesSeen: saved.notesSeen,
       };
       celebrating = false;
@@ -650,35 +618,6 @@ export const createTutorial = (deps: TutorialDeps): Tutorial => {
     showChecklist: () => {
       change({ checklistClosed: false });
       celebrating = allDone();
-      deps.onChange();
-    },
-    showMeAround: () => {
-      startWalk(deps.spotlight);
-    },
-    showWhatsNew: () => {
-      const newest =
-        notes === null
-          ? undefined
-          : releasesBetween(notes.releases, "0.0.0", notes.current)[0];
-
-      if (notes === null || newest === undefined) {
-        return;
-      }
-
-      const seen = saved.notesSeen ?? notes.current;
-
-      // The releases not yet closed, else the newest one there is.
-      notesSince =
-        releasesBetween(notes.releases, seen, notes.current).length > 0
-          ? seen
-          : releaseBefore(notes.releases, newest.version);
-
-      notesRequest += 1;
-
-      if (saved.notesFolded !== undefined) {
-        change({ notesFolded: undefined });
-      }
-
       deps.onChange();
     },
     tips: () => saved.tips,

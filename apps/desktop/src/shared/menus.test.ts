@@ -88,8 +88,6 @@ describe(shelfMenu, () => {
       "---",
       "Settings",
       "Getting Started",
-      "Show Me Around",
-      "What’s New",
       "Changelog",
       "Help",
     ]);

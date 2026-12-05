@@ -4,11 +4,7 @@ import { ItemIdSchema } from "@shared/shelf";
 import type { ItemContext, ItemId } from "@shared/shelf";
 import { keyText, shortcutLabels } from "@shared/shortcut";
 import { DRAWING_TOOL_KEYS } from "@shared/shortcuts";
-import type {
-  SpotlightStep,
-  TutorialHint,
-  TutorialTask,
-} from "@shared/tutorial";
+import type { TutorialHint, TutorialTask } from "@shared/tutorial";
 
 import { HELP_URL } from "./app-menu";
 
@@ -168,51 +164,6 @@ export const shelfHints = (
       task: null,
       text: "Add a description, next steps, a due date, linked windows, or a screenshot or file. None of it is needed when you capture.",
       title: null,
-    },
-  ];
-};
-
-export const shelfSpotlight = (mac: boolean): readonly SpotlightStep[] => {
-  const keys = keysFor(mac, resolveShortcuts({}, mac));
-
-  return [
-    {
-      anchor: "shelf-list",
-      id: "list",
-      text: "Everything you capture lands here, in sections. Drag an item onto another section to move it.",
-      title: "Your shelf",
-    },
-    {
-      anchor: "item-source",
-      id: "source",
-      text: "The line under an item names the app, window or page it came from. Click it to open the page again.",
-      title: "Where it came from",
-    },
-    {
-      anchor: "composer",
-      id: "composer",
-      text: "Type a note or a prompt and press Return. # and a name starts a section.",
-      title: "Notes and prompts",
-    },
-    {
-      anchor: "add-button",
-      id: "add",
-      text: "Attach files, start a drawing or link open windows.",
-      title: "The + menu",
-    },
-    {
-      anchor: "item-check",
-      id: "check",
-      text: `Click the circle or press Space to check an item off. ${keys.copy} copies the selected item back.`,
-      title: "Check off and copy",
-    },
-    {
-      anchor: "shelf-menu",
-      id: "menu",
-      text: mac
-        ? "New sections, Settings and Help are here. Help opens the guide in your browser."
-        : "New sections, Settings, Help and Float on Top are here. The notification area icon has its own menu.",
-      title: "Settings and more",
     },
   ];
 };

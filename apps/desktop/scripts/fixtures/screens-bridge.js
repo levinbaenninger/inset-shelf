@@ -90,6 +90,34 @@ if (data?.menuKeys !== undefined) {
   });
 }
 
+// `windowsSelectAll`: Chromium's own Ctrl+A off the Mac, which selects the whole page when the page
+// leaves the key alone outside a text field. A Mac host's Chromium moves the caret instead, so it is
+// played here. Checked once the page's own listeners have had the key.
+if (data?.windowsSelectAll === true && !navigator.userAgent.includes("Mac")) {
+  window.addEventListener("keydown", (event) => {
+    const { target } = event;
+
+    if (
+      event.key.toLowerCase() !== "a" ||
+      !event.ctrlKey ||
+      event.altKey ||
+      event.shiftKey ||
+      event.metaKey ||
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      (target instanceof HTMLElement && target.isContentEditable)
+    ) {
+      return;
+    }
+
+    setTimeout(() => {
+      if (!event.defaultPrevented) {
+        getSelection()?.selectAllChildren(document.body);
+      }
+    }, 0);
+  });
+}
+
 /** Every operation and copy the shelf asked main for, in order: `{ call: "copy", arg: id }`. */
 globalThis.__calls = [];
 
@@ -126,6 +154,9 @@ globalThis.__hides = 0;
 
 /** Each time the page told main a menu opened (true) or the last one closed (false). */
 globalThis.__menuOpen = [];
+
+/** Each edit the page left to the window's own Copy, Select All, Undo and Redo, in order. */
+globalThis.__nativeEdits = [];
 
 /** Every notice the shelf page told main it put on screen, in order. */
 globalThis.__noticesShown = [];
@@ -433,10 +464,15 @@ if (page === "shelf") {
         globalThis.__drafts.push(count);
       },
       settled: logged("settled", nothing),
+      // Kept apart, so scenes that compare what the page asked for stay exact.
+      nativeEdit: (kind) => {
+        globalThis.__nativeEdits.push(kind);
+      },
       // Counted apart, so scenes that compare what the page asked for stay exact.
       hide: () => {
         globalThis.__hides += 1;
       },
+      openChangelog: logged("openChangelog", nothing),
       copy: logged("copy", copied),
       copyDetails: logged("copyDetails", copied),
       copyList: logged("copyList", copied),

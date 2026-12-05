@@ -822,7 +822,7 @@ const onboardingView = (
       "Inset Shelf works without the permissions you skipped. Set Up Permissions… in the Inset Shelf menu or the menu bar icon’s menu asks again.",
     ready:
       "Inset Shelf is ready. A short Getting started list on the shelf shows the rest.",
-    showAround: "Show Me Around",
+    showAround: null,
     start: "Start Using Inset Shelf",
   },
   permissions: [
@@ -1103,6 +1103,16 @@ const WHATS_NEW_RELEASES = [
   },
 ];
 
+/** 0.2.0 with seven new features: five show, the other two wait behind "+2 more". */
+const MANY_FEATURES_RELEASE = {
+  changes: Array.from({ length: 7 }, (_, index) => ({
+    kind: "feature",
+    text: `What feature ${index + 1} does.`,
+    title: `Feature ${index + 1}`,
+  })),
+  version: "0.2.0",
+};
+
 const tutorialView = (options: {
   readonly done?: number;
   readonly complete?: boolean;
@@ -1111,7 +1121,8 @@ const tutorialView = (options: {
   readonly active?: object | null;
   readonly hints?: readonly object[];
   readonly spotlight?: number | null;
-  readonly whatsNew?: "one" | "several";
+  /** many: one release with more new features than the badge lists. */
+  readonly whatsNew?: "one" | "several" | "many";
 }) => {
   const done = options.done ?? 0;
 
@@ -1145,12 +1156,11 @@ const tutorialView = (options: {
       options.whatsNew === undefined
         ? null
         : {
-            collapsed: false,
-            releases:
-              options.whatsNew === "one"
-                ? WHATS_NEW_RELEASES.slice(0, 1)
-                : WHATS_NEW_RELEASES,
-            request: 0,
+            releases: {
+              many: [MANY_FEATURES_RELEASE],
+              one: WHATS_NEW_RELEASES.slice(0, 1),
+              several: WHATS_NEW_RELEASES,
+            }[options.whatsNew],
             title: "What’s new",
             tour: true,
           },
@@ -1466,7 +1476,20 @@ interface Scene {
   readonly reducedMotion?: boolean;
   /** The page's localStorage as it opens. */
   readonly storage?: Readonly<Record<string, string>>;
+  /** Inter comes only once the scene lets it in (`letInterIn`): until then the page draws in the fallback type. */
+  readonly holdInter?: boolean;
 }
+
+/** What each page that holds Inter back lets it in with. */
+const heldInter = new WeakMap<Page, AbortController>();
+
+/** Lets Inter in on a page whose scene holds it back, and waits until the page draws in it. */
+const letInterIn = async (page: Page): Promise<void> => {
+  heldInter.get(page)?.abort();
+  await page.evaluate(
+    "document.fonts.ready.then(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))"
+  );
+};
 
 const AppliedSchema = z.array(
   z.looseObject({
@@ -1764,6 +1787,27 @@ const tutorialAsks = async (page: Page): Promise<readonly string[]> => {
         .map((each) => JSON.stringify(each.arg))
     ),
   ];
+};
+
+/** Whether Select All, pressed as `how`, selected the What's new changes' words and nothing outside them. */
+const selectsChanges = async (
+  page: Page,
+  how: string
+): Promise<string | null> => {
+  const words = String(
+    await page.evaluate(`(() => {
+      const range = getSelection();
+      const changes = document.querySelector("[role=dialog]");
+
+      return changes !== null && range.rangeCount > 0 && changes.contains(range.getRangeAt(0).commonAncestorContainer)
+        ? range.toString()
+        : "";
+    })()`)
+  );
+
+  return words.includes("· 0.2.0") && words.includes("Updates when you choose")
+    ? null
+    : `${how} in the changes must select their words, not ${JSON.stringify(words)}`;
 };
 
 const FocusSchema = z.object({
@@ -7492,22 +7536,119 @@ const recallChecks = async (page: Page): Promise<string | null> => {
     : `a click must open the shelf and × dismiss: ${JSON.stringify(sent)}`;
 };
 
-/** The shelf opened beside the pull request item 14 came from; item 16 too when `both`. */
+/** The shelf opened beside the pull request `count` open items came from: item 14, then 16 and on. */
 const hereView = (
   filter: boolean,
   label = "GitHub · inset/shelf #482",
-  both = false
+  count = 1
 ) => ({
   ...shelfView(),
   here: {
     filter,
-    ids: both ? [uuid(14), uuid(16)] : [uuid(14)],
+    ids: Array.from({ length: count }, (_, index) => uuid(14 + index * 2)),
     label,
     seq: 1,
   },
 });
 
+/** The badge's looks and the placeholders, from the roomiest to the most compact; the chip goes "2 from here", "Here · 2", "2". */
+const BADGE_LOOKS: readonly string[] = ["words", "dot"];
+
+const PLACEHOLDERS: readonly string[] = ["Search or due:today", "Search"];
+
+/** The chip's place from "2 from here" to "Here · 2" to "2", or -1 when it has no words, pressed. */
+const chipLook = (label: string): number => {
+  if (label === "") {
+    return -1;
+  }
+
+  if (label.endsWith("from here")) {
+    return 0;
+  }
+
+  return label.startsWith("Here ·") ? 1 : 2;
+};
+
+/** How compact the header's search is at one width: each part's place from its roomiest look, or -1 where it isn't shown. */
+const headerLook = (field: {
+  readonly badge: string;
+  readonly label: string;
+  readonly mark: boolean;
+  readonly placeholder: string;
+}) => ({
+  badge: BADGE_LOOKS.indexOf(field.badge),
+  chip: chipLook(field.label),
+  mark: field.mark ? 0 : 1,
+  placeholder: PLACEHOLDERS.indexOf(field.placeholder),
+});
+
+/** The header at one width once it has settled: two frames, so the field has been measured and drawn again. */
+const headerAtWidth = async (page: Page, width: number) => {
+  await page.setViewportSize({ height: 600, width });
+  await page.evaluate(
+    "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))"
+  );
+
+  const field = await fieldAtWidth(page);
+
+  const fits = z
+    .boolean()
+    .parse(
+      await page.evaluate(
+        `[...document.querySelectorAll("header button")].every((button) => button.getBoundingClientRect().right <= innerWidth + 0.5)`
+      )
+    );
+
+  return {
+    ...field,
+    cut: [
+      ...(field.cut === "" ? [] : [field.cut]),
+      ...(fits ? [] : ["the header runs out of the window"]),
+    ].join(", "),
+    look: headerLook(field),
+    width,
+  };
+};
+
+/**
+ * The header swept a pixel at a time from the shelf's narrowest to 440, so
+ * both sides of every change of look are measured: what is cut, and where a
+ * part of the header gets more compact as the shelf widens.
+ */
+const sweepHeader = async (page: Page, layout: string) => {
+  const seen: Awaited<ReturnType<typeof headerAtWidth>>[] = [];
+
+  for (let width = NARROWEST; width <= 440; width += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one width after another.
+    seen.push(await headerAtWidth(page, width));
+  }
+
+  const problems = seen.flatMap((each, index) => {
+    const before = seen[index - 1];
+
+    const shrinks =
+      before === undefined
+        ? []
+        : (["badge", "chip", "mark", "placeholder"] as const).filter(
+            (part) => each.look[part] > before.look[part]
+          );
+
+    return [
+      ...(each.cut === "" ? [] : [`${layout} at ${each.width}: ${each.cut}`]),
+      ...shrinks.map(
+        (part) =>
+          `${layout} at ${each.width}: the ${part} got more compact as the shelf widened`
+      ),
+    ];
+  });
+
+  return { problems, seen };
+};
+
 const SEARCH_FIELD = "Search the shelf";
+
+/** A shelf wide enough for the header's roomiest look with the badge and the from-here chip. */
+const WIDE = 600;
 
 /** The search, and the items the list shows. */
 const listed = async (page: Page) => {
@@ -7522,10 +7663,16 @@ const listed = async (page: Page) => {
   return { ids, query };
 };
 
-/** The search field as it stands: the chip's words in view, the placeholder, and whether anything in it is cut (the chip, or what the field shows of its search or placeholder). */
+/** The search field as it stands: the chip's words in view, if it shows, the placeholder, the What's new badge's look, and whether anything in the field is cut (the chip, or what the field shows of its search or placeholder). */
 const fieldAtWidth = async (page: Page) =>
   z
-    .object({ cut: z.string(), label: z.string(), placeholder: z.string() })
+    .object({
+      badge: z.enum(["none", "dot", "words"]),
+      cut: z.string(),
+      label: z.string(),
+      mark: z.boolean(),
+      placeholder: z.string(),
+    })
     .parse(
       await page.evaluate(() => {
         const group = document.querySelector("[data-slot=input-group]");
@@ -7534,21 +7681,37 @@ const fieldAtWidth = async (page: Page) =>
 
         if (
           !(group instanceof HTMLElement) ||
-          !(input instanceof HTMLInputElement) ||
-          !(chip instanceof HTMLElement)
+          !(input instanceof HTMLInputElement)
         ) {
-          return { cut: "no field", label: "", placeholder: "" };
+          return {
+            badge: "none" as const,
+            cut: "no field",
+            label: "",
+            mark: false,
+            placeholder: "",
+          };
         }
 
         const style = getComputedStyle(input);
-        const pen = document.createElement("canvas").getContext("2d");
 
-        if (pen !== null) {
-          pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-        }
+        // A search with other words needs room for from:here whole, as it was typed: the field scrolls to it as it is typed or pressed.
+        const typed =
+          input.value
+            .split(" ")
+            .find((word) => word.toLowerCase() === "from:here") ?? input.value;
 
-        const words = input.value === "" ? input.placeholder : input.value;
-        const needs = pen?.measureText(words).width ?? Infinity;
+        const words = input.value === "" ? input.placeholder : typed;
+
+        // The words as the page draws them, in the field's own type.
+        const pen = document.createElement("span");
+
+        pen.style.cssText = `position: fixed; visibility: hidden; white-space: pre; font: ${style.font}; letter-spacing: ${style.letterSpacing}; font-kerning: ${style.fontKerning}`;
+        pen.textContent = words;
+        document.body.append(pen);
+
+        const needs = pen.getBoundingClientRect().width;
+
+        pen.remove();
 
         // From the field's box: Chromium no longer counts an input's padding in its clientWidth.
         const room =
@@ -7562,7 +7725,9 @@ const fieldAtWidth = async (page: Page) =>
           ...(needs > room + 0.5
             ? [`“${words}” needs ${Math.round(needs)} of ${Math.round(room)}`]
             : []),
-          ...(chip.scrollWidth > chip.clientWidth ? ["the chip"] : []),
+          ...(chip instanceof HTMLElement && chip.scrollWidth > chip.clientWidth
+            ? ["the chip"]
+            : []),
           ...([...group.querySelectorAll("button")].some(
             (button) =>
               button.getClientRects().length > 0 &&
@@ -7573,13 +7738,27 @@ const fieldAtWidth = async (page: Page) =>
             : []),
         ];
 
+        const badge = document.querySelector("header [data-whats-new]");
+
+        const badgeWords = [...(badge?.querySelectorAll("span") ?? [])].some(
+          (part) =>
+            (part.textContent ?? "") !== "" && part.getClientRects().length > 0
+        );
+
+        const look = badgeWords ? ("words" as const) : ("dot" as const);
+
         return {
+          badge: badge === null ? ("none" as const) : look,
           cut: cut.join(", "),
-          label: [...chip.querySelectorAll("span")]
+          label: [...(chip?.querySelectorAll("span") ?? [])]
             .flatMap((part) =>
               part.getClientRects().length > 0 ? [part.textContent ?? ""] : []
             )
             .join(""),
+          // The search mark before the field.
+          mark:
+            (group.querySelector("[data-align=inline-start]")?.getClientRects()
+              .length ?? 0) > 0,
           placeholder: input.placeholder,
         };
       })
@@ -7672,7 +7851,7 @@ const PILL_SCENES: readonly Scene[] = (
           ? null
           : `Return right after the click must take the filter off: ${JSON.stringify(off)}`;
       },
-      data: { view: hereView(false, undefined, true) },
+      data: { view: hereView(false, undefined, 2) },
       name: "shelf-from-here-chip",
       page: "shelf",
     },
@@ -7716,13 +7895,13 @@ const PILL_SCENES: readonly Scene[] = (
           ? null
           : `at 300 the chip reads “Here · 2” and the field “Search”: ${JSON.stringify({ long, placeholder, short })}`;
       },
-      data: { view: hereView(false, `Safari · ${LONG_TITLE}`, true) },
+      data: { view: hereView(false, `Safari · ${LONG_TITLE}`, 2) },
       name: "shelf-from-here-chip-narrow",
       page: "shelf",
       width: NARROWEST,
     },
     {
-      // The chip's words, the placeholder and Clear Search follow the field's own width. Swept from the narrowest shelf to a wide one, with the filter off and on, nothing in the field is cut, and the decided looks hold at 300, 340 and 440: on, the chip has no words, since the field says from:here.
+      // The chip's words and the placeholder shorten only as far as the field needs to show its words whole. Swept from the narrowest shelf to a wide one, with the filter off and on, nothing in the field is cut, and the decided looks hold at 300, 340 and 440: on, the chip has no words, since the field says from:here.
       check: async (page) => {
         const sweep = async (on: boolean) => {
           const seen: {
@@ -7769,27 +7948,31 @@ const PILL_SCENES: readonly Scene[] = (
             : `${found.label} | ${found.placeholder}`;
         };
 
+        // On, the field shows from:here rather than its placeholder.
+        const chipAt = (width: number) =>
+          on.find((each) => each.width === width)?.label;
+
         const looks = {
           off300: at(off, 300),
           off340: at(off, 340),
           off440: at(off, 440),
-          on300: at(on, 300),
-          on340: at(on, 340),
-          on440: at(on, 440),
+          on300: chipAt(300),
+          on340: chipAt(340),
+          on440: chipAt(440),
         };
 
         return isDeepStrictEqual(looks, {
           off300: "Here · 2 | Search",
           off340: "2 from here | Search",
           off440: "2 from here | Search or due:today",
-          on300: " | Search",
-          on340: " | Search",
-          on440: " | Search or due:today",
+          on300: "",
+          on340: "",
+          on440: "",
         })
           ? null
           : `the field's words at 300, 340 and 440 changed: ${JSON.stringify(looks)}`;
       },
-      data: { view: hereView(false, undefined, true) },
+      data: { view: hereView(false, undefined, 2) },
       name: "shelf-from-here-widths",
       page: "shelf",
     },
@@ -7843,7 +8026,7 @@ const PILL_SCENES: readonly Scene[] = (
           ? null
           : `From this window must filter to the items from here: ${JSON.stringify(shown)}`;
       },
-      data: { view: hereView(false, undefined, true) },
+      data: { view: hereView(false, undefined, 2) },
       name: "shelf-from-here-menu",
       page: "shelf",
     },
@@ -7853,7 +8036,7 @@ const PILL_SCENES: readonly Scene[] = (
           .getByRole("textbox", { name: SEARCH_FIELD })
           .fill(`from:here ${LONG_WORD}`);
       },
-      data: { view: hereView(false, `Safari · ${LONG_TITLE}`, true) },
+      data: { view: hereView(false, `Safari · ${LONG_TITLE}`, 2) },
       name: "shelf-from-here-no-matches-narrow",
       page: "shelf",
       width: NARROWEST,
@@ -14066,11 +14249,9 @@ const macMenuKeys = async () => {
       selectSection: ignore,
       setFloatOnTop: ignore,
       setUpPermissions: ignore,
-      showMeAround: ignore,
       showShortcuts: ignore,
       takeScreenshot: ignore,
       undo: ignore,
-      whatsNew: ignore,
     }
   );
 
@@ -20692,6 +20873,83 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
     platforms: ["macos", "windows"],
   },
+  // Quick Capture's Open Inset Shelf hands its draft over while a popover or dialog is still open on the shelf: main closes Capture once it is sent, so the draft must land in the note field, with the layer closed and the keyboard in the field.
+  ...[
+    {
+      layer: "keyboard-shortcuts",
+      openLayer: async (page: Page) => {
+        await page.evaluate(
+          "globalThis.__emit('command', { kind: 'shortcuts' })"
+        );
+      },
+    },
+    {
+      layer: "whats-new",
+      openLayer: async (page: Page) => {
+        await page.getByRole("button", { name: "What’s new in 0.2.0" }).click();
+      },
+    },
+    {
+      layer: "delete-section",
+      openLayer: async (page: Page) => {
+        // The section's actions show on hover or focus: the keyboard opens them.
+        await page.getByRole("button", { name: "Office move Actions" }).focus();
+        await page.keyboard.press("Enter");
+        await page.getByRole("menuitem", { name: "Delete Section" }).click();
+      },
+    },
+  ].map(({ layer, openLayer }) => ({
+    act: async (page: Page) => {
+      await openLayer(page);
+      await page.locator("[role=dialog], [role=alertdialog]").waitFor();
+      await page.evaluate(
+        `globalThis.__emit("command", ${JSON.stringify({ kind: "newNote", text: "Call the movers" })})`
+      );
+      await page.waitForTimeout(400);
+    },
+    check: async (page: Page) => {
+      // By its label: a modal still open hides the field from the accessibility tree.
+      const typed =
+        (await page.locator("[aria-label^='New note in']").textContent()) ?? "";
+
+      const open = await page
+        .locator("[role=dialog], [role=alertdialog]")
+        .count();
+
+      const inField = z
+        .boolean()
+        .parse(
+          await page.evaluate(
+            `document.activeElement?.closest("[aria-label^='New note in']") != null`
+          )
+        );
+
+      if (typed.trim() !== "Call the movers") {
+        return `Capture's draft must land in the note field, not ${JSON.stringify(typed)}`;
+      }
+
+      if (open > 0) {
+        return "the layer must close as the draft comes in";
+      }
+
+      if (!inField) {
+        return `the note field must have the keyboard, not ${(await focusedLabel(page)) || "the page"}`;
+      }
+
+      // Closing the question answers no: the section and its items stay.
+      const sent = await calls(page);
+
+      return sent.some((each) => each.call === "apply")
+        ? "closing the layer must change nothing on the shelf"
+        : null;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: shelfView(),
+    },
+    name: `shelf-capture-draft-over-${layer}`,
+    page: "shelf" as const,
+  })),
   {
     // Round 13: the drawing rows in the sheet's Pins section fit the shelf's width, keys and all.
     act: async (page) => {
@@ -20813,6 +21071,49 @@ const SCENES: readonly Scene[] = [
     },
     data: { view: shelfView() },
     name: "shelf-shortcuts-refused",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // New Note closes the sheet while it records a shortcut: recording ends with it, so the note field gets its keys and Backspace removes no shortcut.
+    act: async (page) => {
+      await openShortcuts(page);
+      await shortcutButton(page, "newNote").click();
+      await page.getByText("Press keys…").waitFor();
+      await page.evaluate("globalThis.__emit('command', { kind: 'newNote' })");
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+      await page.keyboard.type("Callx");
+      await page.keyboard.press("Backspace");
+      await page.waitForTimeout(200);
+    },
+    check: async (page) => {
+      const sent = await calls(page);
+
+      const changed = sent.filter(
+        (each) => each.call === "setShortcut" || each.call === "resetShortcut"
+      );
+
+      if (changed.length > 0) {
+        return `the note field's keys changed a shortcut: ${JSON.stringify(changed)}`;
+      }
+
+      const recording = sent
+        .filter((each) => each.call === "recordingShortcut")
+        .map((each) => each.arg);
+
+      if (!isDeepStrictEqual(recording, [true, false])) {
+        return `recording told main ${JSON.stringify(recording)}`;
+      }
+
+      const typed =
+        (await page.locator("[aria-label^='New note in']").textContent()) ?? "";
+
+      return typed.trim() === "Call"
+        ? null
+        : `the note field must have “Call”, not ${JSON.stringify(typed)}`;
+    },
+    data: { view: shelfView() },
+    name: "shelf-shortcuts-new-note-while-recording",
     page: "shelf",
     platforms: ["macos", "windows"],
   },
@@ -21125,20 +21426,15 @@ const SCENES: readonly Scene[] = [
     page: "onboarding",
   },
   {
-    act: async (page) => {
-      await page.getByRole("button", { name: "Show Me Around" }).click();
-    },
     check: async (page) =>
       await firstProblem(page, [
         async (on) => await compact(on, 300),
         async (on) => await dotsMatch(on, 3, "Step 3 of 3"),
         async (on) => await shows(on, "button", "Start Using Inset Shelf"),
         async (on) =>
-          isDeepStrictEqual(await calls(on), [
-            { arg: "showAround", call: "finish" },
-          ])
+          (await on.getByRole("button").count()) === 2
             ? null
-            : "Show Me Around must hand over to the walkthrough",
+            : "Done must hand over with Start Using Inset Shelf alone, beside Back",
       ]),
     data: { view: onboardingView("done", ALL_ALLOWED) },
     name: "onboarding-done",
@@ -21210,23 +21506,15 @@ const SCENES: readonly Scene[] = [
     page: "picker",
   },
   {
-    // After an update: What's new takes the checklist's place until it is closed.
+    // After an update: a quiet badge in the header, and the checklist stays where it was.
     check: async (page) =>
       await firstProblem(page, [
-        async (on) => await showsText(on, "What’s new"),
-        async (on) => await showsText(on, "· 0.2.0"),
-        async (on) => await showsText(on, "Show Me"),
-        async (on) => await showsText(on, "All Releases"),
-        // Fixes and security changes fold away under what's new.
-        async (on) => await showsText(on, "Also 2 security changes"),
+        async (on) => await shows(on, "button", "What’s new in 0.2.0"),
+        async (on) => await showsText(on, "Getting started"),
         async (on) =>
-          (await on.getByText("Safer Double Shift").isVisible())
-            ? "folded security changes must stay hidden until opened"
-            : null,
-        async (on) =>
-          (await on.getByText("Getting started").count()) === 0
+          (await on.getByText("Updates when you choose").count()) === 0
             ? null
-            : "the checklist must wait while What’s new shows",
+            : "the changes must wait in the badge until it is opened",
       ]),
     data: {
       tutorial: tutorialView({ done: 2, whatsNew: "one" }),
@@ -21237,88 +21525,105 @@ const SCENES: readonly Scene[] = [
     page: "shelf",
   },
   {
-    // Help › What's New during a search: the search clears, so the card shows at once.
+    // The badge opens the changes; they count as seen only once closed again.
     act: async (page) => {
-      await page.getByPlaceholder("Search or due:today").fill("zzz");
-      await page.waitForTimeout(150);
-
-      const asked = tutorialView({ checklist: false, whatsNew: "one" });
-
-      await page.evaluate(
-        `globalThis.__emit("tutorial", ${JSON.stringify({
-          ...asked,
-          whatsNew: { ...asked.whatsNew, request: 1 },
-        })})`
-      );
-      await page.waitForTimeout(300);
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).click();
+      await page.waitForSelector("[role=dialog]");
     },
     check: async (page) =>
       await firstProblem(page, [
+        async (on) => await showsText(on, "· 0.2.0"),
         async (on) => await showsText(on, "Updates when you choose"),
+        async (on) => await showsText(on, "Show Me"),
+        async (on) => await showsText(on, "All Releases"),
+        // Fixes and security changes fold away under what's new.
+        async (on) => await showsText(on, "Also 2 security changes"),
         async (on) =>
-          (await on.getByPlaceholder("Search or due:today").inputValue()) === ""
+          (await on.getByText("Safer Double Shift").isVisible())
+            ? "folded security changes must stay hidden until opened"
+            : null,
+        async (on) => {
+          const asked = await tutorialAsks(on);
+
+          return asked.length === 0
             ? null
-            : "asking for What’s New must clear the search",
+            : `opening the badge must not count as seen yet (${asked.join(", ")})`;
+        },
       ]),
     data: {
-      tutorial: tutorialView({ checklist: false }),
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
       view: shelfView(EXAMPLE_DOC),
     },
-    name: "tutorial-whats-new-from-search",
+    name: "tutorial-whats-new-open",
     page: "shelf",
   },
-  ...([false, true] as const).map((fromDetails) => ({
-    // Help › What's New with the card up but scrolled past (and an item's details open): the card comes back into view.
-    act: async (page: Page) => {
+  {
+    // Escape closes the changes, which clears the badge, and leaves the shelf up, with focus on ⋯ in the badge's place.
+    act: async (page) => {
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).focus();
+      await page.keyboard.press("Enter");
+      await page.waitForSelector("[role=dialog]");
+      await page.keyboard.press("Escape");
+      // Main answers at once, so the badge goes while its changes are still on their way out.
       await page.evaluate(
-        "{ const list = document.querySelector('.shelf-list'); list.scrollTop = list.scrollHeight; }"
+        `globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ done: 2 }))})`
       );
+      await page.waitForSelector("[role=dialog]", { state: "detached" });
+    },
+    check: async (page) => {
+      const asked = await tutorialAsks(page);
 
-      if (fromDetails) {
-        await details(page, 10);
+      if (
+        !isDeepStrictEqual(asked, [JSON.stringify({ kind: "whatsNewSeen" })])
+      ) {
+        return `closing the changes must count them as seen (${asked.join(", ")})`;
       }
 
-      await page.waitForTimeout(150);
+      if ((await hides(page)) !== 0) {
+        return "Escape must close the changes, not hide the shelf";
+      }
 
-      const asked = tutorialView({ checklist: false, whatsNew: "one" });
+      const label = await focusedLabel(page);
 
-      await page.evaluate(
-        `globalThis.__emit("tutorial", ${JSON.stringify({
-          ...asked,
-          whatsNew: { ...asked.whatsNew, request: 1 },
-        })})`
-      );
-      await page.waitForTimeout(400);
-    },
-    check: async (page: Page) => {
-      const seen = z
-        .object({ inside: z.boolean(), scrolled: z.number() })
-        .parse(
-          await page.evaluate(`(() => {
-            const list = document.querySelector(".shelf-list:not([data-details])");
-            const card = document.querySelector("[data-coach='whats-new']");
-            if (list === null || card === null) return { inside: false, scrolled: -1 };
-            const box = card.getBoundingClientRect();
-            const view = list.getBoundingClientRect();
-            return { inside: box.top >= view.top - 1 && box.top < view.bottom, scrolled: list.scrollTop };
-          })()`)
-        );
-
-      return seen.inside
+      return label === "More"
         ? null
-        : `the What’s new card must be in view after the menu asks for it (list at ${seen.scrolled})`;
+        : `once the badge goes, focus must land on More, not ${label === "" ? "the page" : label}`;
     },
     data: {
-      tutorial: tutorialView({ checklist: false, whatsNew: "one" }),
-      view: shelfView(),
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: shelfView(EXAMPLE_DOC),
     },
-    name: fromDetails
-      ? "tutorial-whats-new-from-details"
-      : "tutorial-whats-new-scrolled-past",
-    page: "shelf" as const,
-  })),
+    name: "tutorial-whats-new-seen",
+    page: "shelf",
+  },
+  {
+    // Show Me walks the new controls; main counts the changes as seen with it.
+    act: async (page) => {
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).click();
+      await page.getByRole("button", { name: "Show Me" }).click();
+    },
+    check: async (page) => {
+      const asked = await tutorialAsks(page);
+
+      return asked[0] === JSON.stringify({ kind: "whatsNewTour" })
+        ? null
+        : `Show Me must ask for the walk first (${asked.join(", ")})`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    name: "tutorial-whats-new-show-me",
+    page: "shelf",
+  },
   {
     // Releases skipped: one list for all of them, the range in the header.
+    act: async (page) => {
+      await page
+        .getByRole("button", { name: "What’s new in 0.1.22–0.2.0" })
+        .click();
+      await page.waitForSelector("[role=dialog]");
+    },
     check: async (page) =>
       await firstProblem(page, [
         async (on) => await showsText(on, "· 0.1.22–0.2.0"),
@@ -21334,6 +21639,441 @@ const SCENES: readonly Scene[] = [
     layoutCheck: true,
     name: "tutorial-whats-new-several",
     page: "shelf",
+  },
+  {
+    // Keys pressed in the changes stay there: A doesn't archive the picked item and ↓ doesn't move the pick. The menu bar's commands stay there too: ⌥⌘↓ doesn't move the item to the next section, and ⌘A and ⌘C select and copy the changes' words, not the shelf's items. On Windows Ctrl+A is the page's own: pressed twice, or over words already picked in the changes, it still selects only the changes.
+    act: async (page) => {
+      await page
+        .getByText("Check me off: click the circle or press Space", {
+          exact: true,
+        })
+        .click();
+      // From the keyboard, as a click elsewhere lets go of the pick.
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).focus();
+      await page.keyboard.press("Enter");
+      await page.waitForSelector("[role=dialog]");
+      await page.getByRole("button", { name: "Show Me" }).focus();
+    },
+    check: async (page) => {
+      const picked = await selectedRow(page);
+
+      for (const key of ["a", "ArrowDown"]) {
+        // oxlint-disable-next-line no-await-in-loop -- one key after another.
+        await page.keyboard.press(key);
+      }
+
+      // ⌥⌘↓ (Ctrl+Alt+↓), as main sends it from the menu bar.
+      await page.evaluate(
+        `globalThis.__emit("command", { kind: "item", action: "nextSection" })`
+      );
+
+      const selections: (string | null)[] = [];
+
+      if (await isMacPage(page)) {
+        // ⌘A and ⌘C, as main sends them from the menu bar.
+        await page.evaluate(`(() => {
+          globalThis.__emit("command", { kind: "selectAll" });
+          globalThis.__emit("command", { kind: "copy" });
+        })()`);
+        await page.waitForTimeout(300);
+        selections.push(await selectsChanges(page, "⌘A"));
+      } else {
+        await page.keyboard.press("Control+a");
+        await page.keyboard.press("Control+a");
+        await page.waitForTimeout(100);
+        selections.push(await selectsChanges(page, "Ctrl+A twice"));
+
+        // A few words picked first, by the pointer or Shift and the arrows.
+        await page.evaluate(
+          `getSelection().selectAllChildren(document.querySelector("[role=dialog] h3"))`
+        );
+        await page.keyboard.press("Control+a");
+        await page.waitForTimeout(100);
+        selections.push(await selectsChanges(page, "Ctrl+A over picked words"));
+        await page.keyboard.press("Control+c");
+        await page.waitForTimeout(300);
+      }
+
+      const archived = await archivedRows(page);
+      const stillPicked = await selectedRow(page);
+      const sent = await calls(page);
+      const changed = sent.filter((each) => each.call === "apply");
+      const copied = sent.filter((each) => each.call.startsWith("copy"));
+      const edits = await page.evaluate("globalThis.__nativeEdits");
+
+      if (archived.length > 0) {
+        return `A in the changes archived ${archived.join(", ")}`;
+      }
+
+      if (changed.length > 0) {
+        return `the menu bar's commands in the changes changed the shelf: ${JSON.stringify(changed)}`;
+      }
+
+      if (copied.length > 0) {
+        return `⌘C in the changes copied shelf items: ${JSON.stringify(copied)}`;
+      }
+
+      const unselected = selections.find((problem) => problem !== null);
+
+      if (unselected !== undefined) {
+        return unselected;
+      }
+
+      if (!isDeepStrictEqual(edits, ["copy"])) {
+        return `⌘C in the changes must copy their selected words, once: ${JSON.stringify(edits)}`;
+      }
+
+      return picked !== null && stillPicked === picked
+        ? null
+        : `↓ or ⌘A in the changes moved the shelf's pick from ${picked ?? "nothing"} to ${stillPicked ?? "nothing"}`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      // A section below, so ⌥⌘↓ would have somewhere to move the item.
+      view: shelfView({
+        ...EXAMPLE_DOC,
+        sections: [...EXAMPLE_DOC.sections, { id: LATER, name: "Later" }],
+      }),
+      windowsSelectAll: true,
+    },
+    name: "tutorial-whats-new-keys",
+    page: "shelf",
+    platforms: ["macos", "windows"],
+  },
+  {
+    // All Releases hands off to the Changelog: the changes close and count as seen, so the badge doesn't come back.
+    act: async (page) => {
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).click();
+      await page.waitForSelector("[role=dialog]");
+      await page.getByRole("button", { name: "All Releases" }).click();
+    },
+    check: async (page) => {
+      const sent = await calls(page);
+      const asked = await tutorialAsks(page);
+
+      if (!sent.some((each) => each.call === "openChangelog")) {
+        return "All Releases must open the Changelog";
+      }
+
+      if (
+        !isDeepStrictEqual(asked, [JSON.stringify({ kind: "whatsNewSeen" })])
+      ) {
+        return `opening the Changelog must count the changes as seen (${asked.join(", ")})`;
+      }
+
+      return (await page.locator("[role=dialog]").count()) === 0
+        ? null
+        : "the changes must close as the Changelog opens";
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    name: "tutorial-whats-new-all-releases",
+    page: "shelf",
+  },
+  {
+    // "+N more" hands off to the Changelog the same way.
+    act: async (page) => {
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).click();
+      await page.waitForSelector("[role=dialog]");
+      await page.getByRole("button", { name: "+2 more" }).click();
+    },
+    check: async (page) => {
+      const sent = await calls(page);
+      const asked = await tutorialAsks(page);
+
+      if (!sent.some((each) => each.call === "openChangelog")) {
+        return "+2 more must open the Changelog";
+      }
+
+      if (
+        !isDeepStrictEqual(asked, [JSON.stringify({ kind: "whatsNewSeen" })])
+      ) {
+        return `opening the Changelog must count the changes as seen (${asked.join(", ")})`;
+      }
+
+      return (await page.locator("[role=dialog]").count()) === 0
+        ? null
+        : "the changes must close as the Changelog opens";
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "many" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    name: "tutorial-whats-new-more",
+    page: "shelf",
+  },
+  {
+    // When the walk Show Me started ends, focus lands on ⋯: the badge it started from is gone.
+    act: async (page) => {
+      await page.getByRole("button", { name: "What’s new in 0.2.0" }).focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("button", { name: "Show Me" }).focus();
+      await page.keyboard.press("Enter");
+      await page.evaluate(
+        `globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ done: 2, spotlight: 1 }))})`
+      );
+      await page.waitForSelector("[data-spotlight-dimmer]");
+      await page.keyboard.press("Escape");
+      await page.evaluate(
+        `globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ done: 2 }))})`
+      );
+      await page.waitForSelector("[data-spotlight-dimmer]", {
+        state: "detached",
+      });
+    },
+    check: async (page) => {
+      const label = await focusedLabel(page);
+
+      return label === "More"
+        ? null
+        : `when the walk ends, focus must land on More, not ${label === "" ? "the page" : label}`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: shelfView(EXAMPLE_DOC),
+    },
+    name: "tutorial-whats-new-walk-focus",
+    page: "shelf",
+  },
+  {
+    // The badge and the from-here chip share the header with the search. Swept a pixel at a time from the narrowest shelf to 440, with both, a two-digit count, the chip pressed, from:here typed in capitals, the chip alone and the badge alone, the field's words are never cut, the header's buttons stay in the window, and the badge and the chip only get roomier as the shelf widens, back to their words at 440.
+    check: async (page) => {
+      const layouts = [
+        { badge: true, count: 2, pressed: false, typed: "" },
+        { badge: true, count: 12, pressed: false, typed: "" },
+        { badge: true, count: 2, pressed: true, typed: "" },
+        // With other words in the search, Clear Search shows beside the pressed chip.
+        { badge: true, count: 2, pressed: true, typed: "due:today" },
+        { badge: true, count: 12, pressed: true, typed: "due:today" },
+        // Typed in capitals, from:here is wider, and the field still shows it whole.
+        { badge: true, count: 12, pressed: true, typed: "FROM:HERE" },
+        { badge: false, count: 2, pressed: false, typed: "" },
+        { badge: false, count: 12, pressed: false, typed: "" },
+        { badge: true, count: 0, pressed: false, typed: "" },
+      ];
+
+      const problems: string[] = [];
+
+      for (const { badge, count, pressed, typed } of layouts) {
+        const layout = `${badge ? "badge" : "no badge"}, ${count === 0 ? "no chip" : `${count} from here${pressed ? " pressed" : ""}`}${typed === "" ? "" : ` after ${typed}`}`;
+
+        // oxlint-disable-next-line no-await-in-loop -- one layout after another.
+        await page.setViewportSize({ height: 600, width: 440 });
+        // oxlint-disable-next-line no-await-in-loop -- one layout after another.
+        await page.evaluate(`(() => {
+          globalThis.__emit("tutorial", ${JSON.stringify(tutorialView(badge ? { done: 2, whatsNew: "one" } : { done: 2 }))});
+          globalThis.__emit("view", ${JSON.stringify(count === 0 ? shelfView() : hereView(false, undefined, count))});
+        })()`);
+        // oxlint-disable-next-line no-await-in-loop -- one layout after another.
+        await page.getByRole("textbox", { name: SEARCH_FIELD }).fill(typed);
+
+        // Typed, from:here presses the chip itself.
+        if (pressed && !typed.toLowerCase().includes("from:here")) {
+          // oxlint-disable-next-line no-await-in-loop -- one layout after another.
+          await page
+            .getByRole("button", { name: `Show the ${count} items from here` })
+            .click();
+        }
+
+        // oxlint-disable-next-line no-await-in-loop -- one layout after another.
+        const { problems: found, seen } = await sweepHeader(page, layout);
+        const widest = seen.at(-1);
+
+        problems.push(
+          ...found,
+          ...(widest === undefined ||
+          (badge && widest.badge !== "words") ||
+          (count > 0 && !pressed && widest.label !== `${count} from here`)
+            ? [
+                `${layout} at 440: the badge and the chip must show their words, not ${JSON.stringify(widest)}`,
+              ]
+            : [])
+        );
+      }
+
+      return problems.length === 0
+        ? null
+        : `the header's search: ${problems.slice(0, 12).join("; ")}${problems.length > 12 ? ` and ${problems.length - 12} more` : ""}`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: hereView(false, undefined, 2),
+    },
+    name: "tutorial-whats-new-search",
+    page: "shelf",
+  },
+  {
+    // Typing more words needs no new look: the header isn't measured again for each key, so the field's words keep coming without the header being redrawn and read back each time.
+    check: async (page) => {
+      const field = page.getByRole("textbox", { name: SEARCH_FIELD });
+
+      await field.click();
+      await page.keyboard.type("m");
+      await page.evaluate(() => {
+        const header = document.querySelector("header");
+        const seen: string[] = [];
+
+        Object.assign(globalThis, { __headerLooks: seen });
+        new MutationObserver((records) => {
+          seen.push(...records.map((record) => record.attributeName ?? ""));
+        }).observe(header ?? document, {
+          attributeFilter: [
+            "data-badge-look",
+            "data-chip-look",
+            "data-field-look",
+          ],
+        });
+      });
+      await page.keyboard.type("overs");
+      await page.waitForTimeout(200);
+
+      const written = z
+        .array(z.string())
+        .parse(await page.evaluate("globalThis.__headerLooks"));
+
+      return written.length === 0
+        ? null
+        : `typing “overs” after “m” measured the header again: ${written.length} writes of its look`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: hereView(false, undefined, 2),
+    },
+    name: "tutorial-whats-new-search-typing",
+    page: "shelf",
+    width: NARROWEST,
+  },
+  {
+    // Inter arrives after the header was first measured in the fallback type, which is narrower: the header measures again, so the placeholder the fallback had room for isn't cut in Inter.
+    // The act lets Inter in, as the screenshot waits for the page's fonts.
+    act: async (page) => {
+      const held = await page.evaluate(
+        `!document.fonts.check("12px 'Inter Variable'")`
+      );
+
+      // The narrowest width where the fallback type still has room for the long placeholder.
+      let width = WIDE;
+
+      for (let next = WIDE - 1; next >= NARROWEST; next -= 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one width after another.
+        const look = await headerAtWidth(page, next);
+
+        if (look.placeholder === "Search") {
+          break;
+        }
+
+        width = next;
+      }
+
+      const { placeholder } = await headerAtWidth(page, width);
+
+      await letInterIn(page);
+      await page.evaluate(
+        `globalThis.__lateFont = ${JSON.stringify({ held, placeholder, width })}`
+      );
+    },
+    check: async (page) => {
+      const { held, placeholder, width } = z
+        .object({
+          held: z.boolean(),
+          placeholder: z.string(),
+          width: z.number(),
+        })
+        .parse(await page.evaluate("globalThis.__lateFont"));
+
+      if (!held || placeholder !== "Search or due:today") {
+        return `the header must first be measured in the fallback type with the long placeholder at ${WIDE}px: ${JSON.stringify({ held, placeholder })}`;
+      }
+
+      const after = await fieldAtWidth(page);
+
+      if (after.cut !== "") {
+        return `at ${width}px, once Inter came: ${after.cut}`;
+      }
+
+      // The look a fresh measurement in Inter picks.
+      await headerAtWidth(page, width + 1);
+
+      const fresh = await headerAtWidth(page, width);
+
+      const look = {
+        badge: fresh.badge,
+        cut: "",
+        label: fresh.label,
+        mark: fresh.mark,
+        placeholder: fresh.placeholder,
+      };
+
+      return isDeepStrictEqual(after, look)
+        ? null
+        : `at ${width}px the header kept ${JSON.stringify(after)} once Inter came, not ${JSON.stringify(look)}`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: hereView(false, undefined, 2),
+    },
+    holdInter: true,
+    name: "tutorial-whats-new-search-late-font",
+    page: "shelf",
+    width: WIDE,
+  },
+  {
+    // At the narrowest shelf the badge is only its dot and the chip its mark and count: the keyboard on either shows its name, as on Filter and ⋯.
+    check: async (page) => {
+      const field = await fieldAtWidth(page);
+
+      if (field.badge !== "dot" || field.label !== "2") {
+        return `at the narrowest shelf the badge must be its dot and the chip its count: ${JSON.stringify(field)}`;
+      }
+
+      const named = async (button: Locator) => {
+        await button.focus();
+
+        const tip = await page
+          .getByRole("tooltip")
+          .first()
+          .textContent({ timeout: 2000 })
+          .catch(() => null);
+
+        await button.blur();
+        await page.getByRole("tooltip").first().waitFor({ state: "hidden" });
+
+        return tip;
+      };
+
+      const badge = await named(
+        page.getByRole("button", { name: "What’s new in 0.2.0" })
+      );
+
+      const chip = await named(
+        page.getByRole("button", { name: "Show the 2 items from here" })
+      );
+
+      return badge === "What’s new in 0.2.0" &&
+        chip === "2 open items from GitHub · inset/shelf #482"
+        ? null
+        : `the keyboard on the badge and the chip must show their names: ${JSON.stringify({ badge, chip })}`;
+    },
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: hereView(false, undefined, 2),
+    },
+    name: "tutorial-whats-new-names",
+    page: "shelf",
+    width: NARROWEST,
+  },
+  {
+    // The narrowest shelf with the badge and the from-here chip: the badge keeps its dot, the chip its window mark and count.
+    data: {
+      tutorial: tutorialView({ done: 2, whatsNew: "one" }),
+      view: hereView(false, undefined, 2),
+    },
+    layoutCheck: true,
+    name: "tutorial-whats-new-narrow",
+    page: "shelf",
+    width: NARROWEST,
   },
   {
     check: async (page) =>
@@ -21665,7 +22405,7 @@ const SCENES: readonly Scene[] = [
 
       return label === "Back to the list"
         ? null
-        : `Got it must give focus back to the control that had it, not ${label ?? "the page"}`;
+        : `Got it must give focus back to the control that had it, not ${label === "" ? "the page" : label}`;
     },
     data: {
       tutorial: tutorialView({
@@ -21747,51 +22487,6 @@ const SCENES: readonly Scene[] = [
     },
     name: "tutorial-inside-tip-pointed-at",
     page: "shelf",
-  },
-  {
-    // Started from the ⋯ menu, as on Windows: its item is gone when the walk ends, so focus goes back to the ⋯ button.
-    act: async (page) => {
-      await page.locator("[data-coach='shelf-menu']").click();
-      await page.getByRole("menuitem", { name: "Show Me Around" }).click();
-      await page.evaluate(
-        `globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ examples: true, spotlight: 1 }))})`
-      );
-      await page.waitForSelector("[data-spotlight-dimmer]");
-      await page.waitForTimeout(400);
-      await page.keyboard.press("Escape");
-      await page.evaluate(
-        `globalThis.__emit("tutorial", ${JSON.stringify(tutorialView({ examples: true }))})`
-      );
-      await page.waitForSelector("[data-spotlight-dimmer]", {
-        state: "detached",
-      });
-      await page.waitForTimeout(200);
-    },
-    check: async (page) => {
-      const label = z
-        .string()
-        .nullable()
-        .parse(
-          await page.evaluate(() => {
-            const active = document.activeElement;
-
-            return active instanceof HTMLElement
-              ? (active.dataset.coach ?? null)
-              : null;
-          })
-        );
-
-      return label === "shelf-menu"
-        ? null
-        : `focus must go back to the ⋯ button that opened the walk, not ${label ?? "the page"}`;
-    },
-    data: {
-      tutorial: tutorialView({ examples: true }),
-      view: shelfView(EXAMPLE_DOC),
-    },
-    name: "tutorial-walk-from-menu-focus",
-    page: "shelf",
-    platforms: ["windows"],
   },
   {
     act: async (page) => {
@@ -24483,7 +25178,23 @@ const shoot = async (
     await page.addInitScript({ path: LAYOUT });
   }
 
-  await page.goto(`${origin}/${scene.page}.html`);
+  if (scene.holdInter === true) {
+    // Its signal stays up until the scene lets Inter in.
+    const gate = new AbortController();
+
+    heldInter.set(page, gate);
+    await page.route(/inter-.*\.woff2$/u, async (route) => {
+      if (!gate.signal.aborted) {
+        await once(gate.signal, "abort");
+      }
+
+      await route.continue();
+    });
+  }
+
+  await page.goto(`${origin}/${scene.page}.html`, {
+    waitUntil: scene.holdInter === true ? "domcontentloaded" : "load",
+  });
 
   if (platform === "macos") {
     await page.addStyleTag({
@@ -24491,7 +25202,11 @@ const shoot = async (
     });
   }
 
-  await page.waitForLoadState("networkidle");
+  // A held font keeps the network busy until the scene lets it in.
+  if (scene.holdInter !== true) {
+    await page.waitForLoadState("networkidle");
+  }
+
   await page.waitForTimeout(250);
 
   if (scene.act !== undefined) {

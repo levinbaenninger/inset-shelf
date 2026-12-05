@@ -18,12 +18,10 @@ export const TutorialRecordSchema = z.object({
   /** Settings › Show tips: one-time hints show at all. */
   tips: z.boolean(),
   /**
-   * The newest release whose What's new was shown and closed, or skipped as
-   * a fresh install's. Missing in a record from before What's new: set at load.
+   * The newest release whose What's new was seen, or skipped as a fresh
+   * install's. Missing in a record from before What's new: set at load.
    */
   notesSeen: z.string().max(40).optional(),
-  /** The release whose What's new card was folded: the next release's card opens unfolded. */
-  notesFolded: z.string().max(40).optional(),
   version: z.literal(1),
 });
 

@@ -47,8 +47,6 @@ const actions: AppMenuActions = {
   setFloatOnTop: vi.fn<(on: boolean) => void>(),
   setUpPermissions: vi.fn<() => void>(),
   gettingStarted: vi.fn<() => void>(),
-  showMeAround: vi.fn<() => void>(),
-  whatsNew: vi.fn<() => void>(),
   changelog: vi.fn<() => void>(),
   redo: vi.fn<() => void>(),
   restartToUpdate: vi.fn<() => void>(),
@@ -145,26 +143,15 @@ describe(appMenuTemplate, () => {
     expect(appMenuLabels(false)).not.toContain("Set Up Permissions…");
   });
 
-  it("lists the tutorial in Help: Getting Started and Show Me Around", () => {
-    const help = submenu(appMenuTemplate(state, actions), "help").map(
-      (item) => item.label ?? "---"
-    );
-
-    expect(help.slice(0, 3)).toStrictEqual([
-      "Keyboard Shortcuts",
-      "Getting Started",
-      "Show Me Around",
-    ]);
-  });
-
-  it("lists the Changelog in Help, after What's New", () => {
+  it("lists Getting Started and the Changelog in Help, after Keyboard Shortcuts", () => {
     const help = submenu(appMenuTemplate(state, actions), "help");
-    const at = help.findIndex((item) => item.label === "What’s New");
 
-    expect(help[at + 1]).toStrictEqual({
-      click: actions.changelog,
-      label: "Changelog",
-    });
+    expect(help.slice(0, 4)).toStrictEqual([
+      expect.objectContaining({ label: "Keyboard Shortcuts" }),
+      { click: actions.gettingStarted, label: "Getting Started" },
+      { click: actions.changelog, label: "Changelog" },
+      { type: "separator" },
+    ]);
   });
 
   it("puts the update after About: check, then download, then restart", () => {

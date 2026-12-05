@@ -98,10 +98,12 @@ const cycleFocus = (root: HTMLElement | null, back: boolean): void => {
 
 const Walk = ({
   onDone,
+  returnFocusTo,
   steps,
 }: {
   readonly steps: readonly SpotlightStep[];
   readonly onDone: () => void;
+  readonly returnFocusTo: string | undefined;
 }) => {
   const [asked, setAsked] = useState(0);
   const bubble = useRef<HTMLDialogElement>(null);
@@ -138,7 +140,8 @@ const Walk = ({
   }, [anchor]);
 
   // Focus stays in the bubble: whatever takes it while the walk runs (a field's autofocus, the window coming forward)
-  // gives it back a frame later, once that code is done. When the walk ends, focus goes back where it was, so a picked item keeps its keys.
+  // gives it back a frame later, once that code is done. When the walk ends, focus goes back where it was, so a picked item keeps its keys;
+  // when that control is gone, as the What's new badge the walk started from is, it goes to `returnFocusTo`.
   // Layout effects: they end in the same commit that removes the walk, so no key or focus falls in between.
   useLayoutEffect(() => {
     const before = returnPoint();
@@ -163,9 +166,11 @@ const Walk = ({
 
       if (before?.isConnected === true) {
         before.focus({ preventScroll: true });
+      } else if (returnFocusTo !== undefined) {
+        findAnchor(returnFocusTo)?.focus({ preventScroll: true });
       }
     };
-  }, []);
+  }, [returnFocusTo]);
 
   const latest = useRef({ back, next, onDone });
 
@@ -260,10 +265,13 @@ const Walk = ({
  */
 export const Spotlight = ({
   onDone,
+  returnFocusTo,
   run,
 }: {
   readonly run: TutorialView["spotlight"];
   readonly onDone: () => void;
+  /** The anchor focus goes to when the walk ends and the control focused as it started is gone. */
+  readonly returnFocusTo?: string;
 }) => {
   const [resolved, setResolved] = useState<{
     readonly seq: number;
@@ -311,7 +319,12 @@ export const Spotlight = ({
     <>
       {/* Takes every click on the page behind the walk. */}
       <div aria-hidden="true" className="fixed inset-0 z-40" />
-      <Walk key={seq} onDone={onDone} steps={resolved.steps} />
+      <Walk
+        key={seq}
+        onDone={onDone}
+        returnFocusTo={returnFocusTo}
+        steps={resolved.steps}
+      />
     </>
   );
 };

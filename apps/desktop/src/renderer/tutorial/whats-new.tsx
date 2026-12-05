@@ -1,106 +1,150 @@
-import { ArrowDown01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
-import { cn } from "@inset/ui/lib/utils";
 import type { TutorialAction, WhatsNewView } from "@shared/tutorial";
+import { useLayoutEffect, useState } from "react";
 
-import { coach } from "./anchors";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+
+import { coach, findAnchor } from "./anchors";
 import { ReleaseChanges } from "./release-changes";
 
+/** "0.5.0", or "0.4.0–0.5.0" for several releases. */
+const versionRange = (view: WhatsNewView): string => {
+  const newest = view.releases.at(0)?.version ?? "";
+  const oldest = view.releases.at(-1)?.version ?? newest;
+
+  return oldest === newest ? newest : `${oldest}–${newest}`;
+};
+
+/** Marks the badge and its changes, which focus leaves when the badge goes. */
+const BADGE_ATTRIBUTE = "data-whats-new";
+
 /**
- * What's new at the top of the list, once after an update: the changes of
- * every release since the one last seen, as one list, newest first. Show Me
- * spotlights the new controls. New features and improvements lead, at most
- * five of them, with the rest a click away in the Changelog; fixes and
- * security changes fold away under them. Closing it keeps it closed until the
- * next update; Help › What's New brings it back.
+ * What's new after an update: a quiet badge that opens the changes of every
+ * release since the one last seen, as one list, newest first. New features
+ * and improvements lead, at most five of them, with the rest a click away in
+ * the Changelog; fixes and security changes fold away under them. Show Me
+ * spotlights the new controls. The badge goes once the changes were opened
+ * and closed, or handed off to the changelog, until the next update.
  */
-export const WhatsNew = ({
+export const WhatsNewBadge = ({
   act,
+  labelClassName,
   onAllReleases,
+  returnFocusTo,
   view,
 }: {
   readonly view: WhatsNewView;
   readonly act: (action: TutorialAction) => void;
   /** All Releases: every release's changes, where the app has a changelog. */
   readonly onAllReleases?: () => void;
+  /** The anchor focus moves to when the badge goes while it, or its changes, have focus. */
+  readonly returnFocusTo?: string;
+  /** Classes for the badge's words, so a crowded header can hide them and keep the dot. */
+  readonly labelClassName?: string;
 }) => {
-  const open = !view.collapsed;
-  const [newest] = view.releases;
-  const oldest = view.releases.at(-1);
+  const [open, setOpen] = useState(false);
+  const range = versionRange(view);
+
+  // Focus in the badge as it goes would fall to the page. A layout effect: its elements are still there to ask.
+  useLayoutEffect(
+    () => () => {
+      if (
+        returnFocusTo !== undefined &&
+        (document.activeElement?.closest(`[${BADGE_ATTRIBUTE}]`) ?? null) !==
+          null
+      ) {
+        findAnchor(returnFocusTo)?.focus();
+      }
+    },
+    [returnFocusTo]
+  );
+
+  const allReleases =
+    onAllReleases === undefined
+      ? undefined
+      : () => {
+          setOpen(false);
+          act({ kind: "whatsNewSeen" });
+          onAllReleases();
+        };
 
   return (
-    <section
-      aria-label={view.title}
-      className="bg-background/60 border-foreground/10 mr-2 mb-2 rounded-lg border"
-      {...coach("whats-new")}
+    <Popover
+      onOpenChange={(next) => {
+        setOpen(next);
+
+        if (!next) {
+          act({ kind: "whatsNewSeen" });
+        }
+      }}
+      open={open}
     >
-      <header className="flex h-9 items-center gap-1 pr-1 pl-1">
-        <button
-          aria-expanded={open}
-          className="hover:bg-foreground/5 focus-visible:ring-ring/50 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 text-left text-xs outline-none focus-visible:ring-2"
-          onClick={() => {
-            act({ collapsed: open, kind: "collapseWhatsNew" });
-          }}
-          type="button"
-        >
-          <HugeiconsIcon
-            className={cn(
-              "text-muted-foreground size-3.5 shrink-0 motion-safe:transition-transform",
-              !open && "-rotate-90"
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <Button
+              aria-label={`${view.title} in ${range}`}
+              size="xs"
+              variant="quiet"
+              {...coach("whats-new")}
+              {...{ [BADGE_ATTRIBUTE]: "" }}
+            >
+              <span aria-hidden className="bg-primary size-1.5 rounded-full" />
+              <span className={labelClassName}>{view.title}</span>
+            </Button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">{`${view.title} in ${range}`}</TooltipContent>
+      </Tooltip>
+      <PopoverContent
+        align="end"
+        aria-label={view.title}
+        className="max-h-(--radix-popover-content-available-height) overflow-y-auto"
+        {...{ [BADGE_ATTRIBUTE]: "" }}
+      >
+        <h3 className="text-xs font-medium">
+          {view.title}
+          <span className="text-muted-foreground font-normal tabular-nums">
+            {" "}
+            · {range}
+          </span>
+        </h3>
+        <ReleaseChanges
+          changes={view.releases.flatMap((release) => release.changes)}
+          foldMinor
+          onMore={allReleases}
+        />
+        {view.tour || allReleases !== undefined ? (
+          <div className="flex justify-end gap-1.5">
+            {allReleases === undefined ? null : (
+              <Button onClick={allReleases} size="xs" variant="quiet">
+                All Releases
+              </Button>
             )}
-            icon={ArrowDown01Icon}
-          />
-          <span className="font-medium">{view.title}</span>
-          {newest === undefined || oldest === undefined ? null : (
-            <span className="text-muted-foreground tabular-nums">
-              ·{" "}
-              {oldest === newest
-                ? newest.version
-                : `${oldest.version}–${newest.version}`}
-            </span>
-          )}
-        </button>
-        <Button
-          aria-label={`Close ${view.title}`}
-          onClick={() => {
-            act({ kind: "dismissWhatsNew" });
-          }}
-          size="icon-xs"
-          variant="quiet"
-        >
-          <HugeiconsIcon icon={Cancel01Icon} />
-        </Button>
-      </header>
-      {open ? (
-        <div className="flex flex-col gap-2 px-3 pb-3">
-          <ReleaseChanges
-            changes={view.releases.flatMap((release) => release.changes)}
-            foldMinor
-            onMore={onAllReleases}
-          />
-          {view.tour || onAllReleases !== undefined ? (
-            <div className="flex justify-end gap-1.5">
-              {onAllReleases === undefined ? null : (
-                <Button onClick={onAllReleases} size="xs" variant="quiet">
-                  All Releases
-                </Button>
-              )}
-              {view.tour ? (
-                <Button
-                  onClick={() => {
-                    act({ kind: "whatsNewTour" });
-                  }}
-                  size="xs"
-                  variant="outline"
-                >
-                  Show Me
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-    </section>
+            {view.tour ? (
+              <Button
+                onClick={() => {
+                  // The walk counts as seen, so the badge goes with the popover.
+                  act({ kind: "whatsNewTour" });
+                }}
+                size="xs"
+                variant="outline"
+              >
+                Show Me
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </PopoverContent>
+    </Popover>
   );
 };

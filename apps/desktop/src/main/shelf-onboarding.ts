@@ -15,7 +15,7 @@ export const SHELF_HANDOFF: HandOff = {
     "Inset Shelf works without the permissions you skipped. Set Up Permissions… in the Inset Shelf menu or the menu bar icon’s menu asks again.",
   ready:
     "Inset Shelf is ready. A short Getting started list on the shelf shows the rest.",
-  showAround: "Show Me Around",
+  showAround: null,
   start: "Start Using Inset Shelf",
 };
 
