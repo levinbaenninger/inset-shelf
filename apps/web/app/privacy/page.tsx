@@ -197,7 +197,10 @@ const Privacy = () => (
         reopen it. Nothing is sent anywhere.
       </li>
       <li>
-        <strong>Open at Login.</strong> Only if you turn it on.
+        <strong>Open at Login.</strong> Only if you turn it on. On Windows, the
+        app reads whether Startup apps has it turned off, and after an update it
+        may ask once whether to turn it back on. It changes nothing unless you
+        answer Turn On.
       </li>
     </ul>
     <p>
