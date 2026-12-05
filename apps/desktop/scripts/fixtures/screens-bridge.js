@@ -673,7 +673,15 @@ if (page === "picker") {
 
 if (page === "onboarding") {
   // `setup`: Inset Shelf's own choices; a change is pushed back, as main does.
-  let setup = data.setup ?? { openAtLogin: false };
+  // `captureRefused`: main refuses every capture keys choice with this message.
+  let setup = {
+    capture: "ready",
+    captureKeys: "DoubleShift",
+    openAtLogin: false,
+    practiced: 0,
+    shortcutsKeys: "CommandOrControl+/",
+    ...data.setup,
+  };
 
   /** The system changes a choice outside the app, as Startup apps can: nothing is pushed. */
   globalThis.__changeSetup = (change) => {
@@ -715,12 +723,23 @@ if (page === "onboarding") {
     {
       allow: logged("allow", nothing),
       back: logged("back", nothing),
+      chooseCaptureKeys: logged("chooseCaptureKeys", (captureKeys) => {
+        if (data.captureRefused !== undefined) {
+          return Promise.resolve({ message: data.captureRefused, ok: false });
+        }
+
+        setup = { ...setup, captureKeys, practiced: 0 };
+        globalThis.__emit("setup", setup);
+
+        return Promise.resolve({ ok: true });
+      }),
       finish: logged("finish", nothing),
       fitHeight: nothing,
       getSetup: readSetup,
       getView: resolved(data.view),
       next: logged("next", nothing),
       on,
+      practice: logged("practice", nothing),
       reopen: logged("reopen", nothing),
       setOpenAtLogin: logged("setOpenAtLogin", (openAtLogin) => {
         setup = { ...setup, openAtLogin };

@@ -1,6 +1,7 @@
 import "@/shared/zod-jitless";
 import "@/styles.css";
-import type { SetupView } from "@shared/contracts";
+import { CAPTURE_KEYS_STEP } from "@shared/contracts";
+import type { SetupCaptureKeys, SetupView } from "@shared/contracts";
 import type { OnboardingView } from "@shared/onboarding";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -12,6 +13,7 @@ import { markPlatform } from "@/shared/platform";
 import { followSystemTheme } from "@/shared/theme";
 import { usePushedView } from "@/shared/use-pushed-view";
 
+import { CaptureKeys } from "./capture-keys";
 import { OpenAtLogin } from "./open-at-login";
 
 followSystemTheme();
@@ -100,6 +102,17 @@ const useSetup = (view: OnboardingView | null) => {
   return { reading: readFor !== view || focusReads > 0, setup };
 };
 
+const chooseCaptureKeys = async (keys: SetupCaptureKeys) =>
+  await api.chooseCaptureKeys(keys);
+
+const practice = (on: boolean): void => {
+  api.practice(on);
+};
+
+const allowAccessibility = (): void => {
+  api.allow("accessibility");
+};
+
 const App = () => {
   const view = usePushedView<OnboardingView | null>(load, subscribe, null);
   const { reading, setup } = useSetup(view);
@@ -107,6 +120,17 @@ const App = () => {
   return view === null ? null : (
     <OnboardingFlow
       actions={actions}
+      appPages={{
+        [CAPTURE_KEYS_STEP]:
+          setup === null ? null : (
+            <CaptureKeys
+              allowAccessibility={allowAccessibility}
+              choose={chooseCaptureKeys}
+              practice={practice}
+              setup={setup}
+            />
+          ),
+      }}
       doneChoices={
         setup === null ? null : (
           <OpenAtLogin

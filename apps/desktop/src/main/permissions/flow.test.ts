@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { PermissionId } from "@shared/onboarding";
+import type { OnboardingStep, PermissionId } from "@shared/onboarding";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -18,10 +18,17 @@ import {
 import type { FlowConfig } from "./flow";
 import { createOnboardingStore } from "./store";
 
-const SHELF: FlowConfig = { permissions: ["accessibility", "screen"] };
+const SHELF: FlowConfig = {
+  appSteps: [],
+  permissions: ["accessibility", "screen"],
+};
 
 /** An app that asks for Screen Recording only. */
-const SCREEN_ONLY: FlowConfig = { permissions: ["screen"] };
+const SCREEN_ONLY: FlowConfig = { appSteps: [], permissions: ["screen"] };
+
+/** An app with a page of its own after Allow access. */
+const KEYS: OnboardingStep = { id: "keys", kind: "app" };
+const WITH_KEYS: FlowConfig = { ...SHELF, appSteps: ["keys"] };
 
 const grantedOnly =
   (...ids: PermissionId[]) =>
@@ -66,7 +73,22 @@ describe(flowSteps, () => {
   it("is Welcome, Allow access and Done, with one page for every permission", () => {
     expect(flowSteps(SHELF)).toStrictEqual([WELCOME, ACCESS, DONE]);
     expect(flowSteps(SCREEN_ONLY)).toStrictEqual([WELCOME, ACCESS, DONE]);
-    expect(flowSteps({ permissions: [] })).toStrictEqual([WELCOME, DONE]);
+    expect(flowSteps({ appSteps: [], permissions: [] })).toStrictEqual([
+      WELCOME,
+      DONE,
+    ]);
+  });
+
+  it("puts the app's own pages after Allow access, before Done", () => {
+    expect(flowSteps(WITH_KEYS)).toStrictEqual([WELCOME, ACCESS, KEYS, DONE]);
+    expect(flowSteps({ appSteps: ["keys"], permissions: [] })).toStrictEqual([
+      WELCOME,
+      KEYS,
+      DONE,
+    ]);
+    expect(
+      plannedSteps(WITH_KEYS, WELCOME, grantedOnly("accessibility", "screen"))
+    ).toStrictEqual([WELCOME, KEYS, DONE]);
   });
 });
 
@@ -143,7 +165,7 @@ describe(decideLaunch, () => {
 
   it("shows Welcome on a first run outside macOS when the app asks for it, with nothing to allow", () => {
     const windows = {
-      config: { permissions: [] },
+      config: { appSteps: [], permissions: [] },
       mac: false,
       outsideMac: true,
     };
@@ -211,10 +233,22 @@ describe(decideLaunch, () => {
     ).toMatchObject({ advance: false, kind: "show", step: ACCESS });
   });
 
+  it("goes on at the app's page it was left on, and leaves a page this build doesn't have as it is", () => {
+    expect(
+      launch({ config: WITH_KEYS, saved: record("active", KEYS) })
+    ).toStrictEqual({ advance: false, kind: "show", step: KEYS, write: null });
+    expect(
+      launch({
+        config: WITH_KEYS,
+        saved: record("active", { id: "gone", kind: "app" }),
+      })
+    ).toStrictEqual({ kind: "none", write: null });
+  });
+
   it("starts over at Welcome when the saved page isn't part of this flow", () => {
     expect(
       decideLaunch({
-        config: { permissions: [] },
+        config: { appSteps: [], permissions: [] },
         granted: grantedOnly(),
         mac: true,
         outsideMac: false,
@@ -338,8 +372,8 @@ describe(createOnboardingStore, () => {
     ["damaged", "{nope"],
     ["of an unknown status", '{"status":"lost","version":2}'],
     [
-      "from a newer build, on a page this one doesn't have",
-      '{"status":"active","step":{"kind":"app","id":"capture-keys"},"version":2}',
+      "from a newer build, on a kind of page this one doesn't have",
+      '{"status":"active","step":{"kind":"quiz"},"version":2}',
     ],
   ])("reads a file that is %s as unreadable", async (_why, text) => {
     await expect(

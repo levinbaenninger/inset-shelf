@@ -67,10 +67,12 @@ export interface OnboardingDeps {
   readonly handOff: HandOff;
   readonly mac: boolean;
   /**
-   * Outside macOS there is nothing to allow. True still shows Welcome and
-   * Done there on a first run, for choices the app offers on Done.
+   * Outside macOS there is nothing to allow. True still shows the flow
+   * there on a first run, for the app's own pages and choices on Done.
    */
   readonly outsideMac?: boolean;
+  /** Pages of the app's own after Allow access, by id: optional choices the app's page draws. */
+  readonly appSteps?: readonly string[];
   readonly osMajor: number;
   /** Asked for on macOS only. */
   readonly permissions: readonly PermissionEntry[];
@@ -128,6 +130,7 @@ export const createOnboarding = (deps: OnboardingDeps): Onboarding => {
   const entries = deps.mac ? deps.permissions : [];
 
   const config: FlowConfig = {
+    appSteps: deps.appSteps ?? [],
     permissions: entries.map((entry) => entry.id),
   };
 

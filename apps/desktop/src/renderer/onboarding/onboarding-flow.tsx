@@ -1,5 +1,6 @@
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
+import { sameStep } from "@shared/onboarding";
 import type {
   HandOffChoice,
   OnboardingStep,
@@ -238,6 +239,12 @@ const ownsReturn = (target: EventTarget | null): boolean =>
   (target.isContentEditable ||
     ["A", "BUTTON", "INPUT", "SELECT", "TEXTAREA"].includes(target.tagName));
 
+/** Fields that answer ← and → themselves, such as a choice on an app's page. */
+const ownsArrows = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable ||
+    ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName));
+
 /**
  * → and ← move through the pages (→ is Not now on a page still waiting),
  * and Return takes the page's way forward when a button doesn't have focus.
@@ -266,6 +273,13 @@ const useStepKeys = (
 
       const { current } = latest;
       const { kind } = current.view.step;
+
+      if (
+        (event.key === "ArrowRight" || event.key === "ArrowLeft") &&
+        ownsArrows(event.target)
+      ) {
+        return;
+      }
 
       if (event.key === "ArrowRight" && kind !== "done") {
         event.preventDefault();
@@ -316,16 +330,18 @@ const useFitHeight = (fitHeight: (height: number) => void) => {
   return page;
 };
 
-const stepKey = (step: OnboardingStep): string => step.kind;
+const stepKey = (step: OnboardingStep): string =>
+  step.kind === "app" ? `app:${step.id}` : step.kind;
 
 /**
- * The permission onboarding: Welcome, Allow access, Done, one page each,
- * with Back after Welcome and a dot per page. Every page comes from the
- * view's plain data; the app adds the window's title, and any choices of
- * its own for Done.
+ * The permission onboarding: Welcome, Allow access, the app's own pages,
+ * Done, with Back after Welcome and a dot per page. The kit's pages come
+ * from the view's plain data; the app adds the window's title, its own
+ * pages and any choices of its own for Done.
  */
 export const OnboardingFlow = ({
   actions,
+  appPages,
   doneChoices = null,
   title,
   view,
@@ -333,6 +349,8 @@ export const OnboardingFlow = ({
   readonly view: OnboardingView;
   readonly actions: OnboardingActions;
   readonly title: string;
+  /** The app's own pages, by step id. Their choices take effect as the user makes them, so Continue only moves on. */
+  readonly appPages?: Readonly<Record<string, ReactNode>>;
   /** Optional settings under Done's words, such as Open at Login: each takes effect as the user changes it. */
   readonly doneChoices?: ReactNode;
 }) => {
@@ -362,6 +380,7 @@ export const OnboardingFlow = ({
         {step.kind === "access" ? (
           <AccessStep actions={actions} view={view} />
         ) : null}
+        {step.kind === "app" ? appPages?.[step.id] : null}
         {step.kind === "done" ? (
           <DoneStep choices={doneChoices} view={view} />
         ) : null}
@@ -378,17 +397,17 @@ export const OnboardingFlow = ({
           </Button>
         )}
         <ol
-          aria-label={`Step ${view.steps.findIndex((each) => each.kind === step.kind) + 1} of ${view.steps.length}`}
+          aria-label={`Step ${view.steps.findIndex((each) => sameStep(each, step)) + 1} of ${view.steps.length}`}
           className="mr-auto flex items-center gap-1.5 px-1"
         >
           {view.steps.map((each) => (
             <li
-              aria-current={each.kind === step.kind ? "step" : undefined}
+              aria-current={sameStep(each, step) ? "step" : undefined}
               className={cn(
                 "size-1.5 rounded-full transition-colors motion-reduce:transition-none",
-                each.kind === step.kind ? "bg-foreground" : "bg-foreground/20"
+                sameStep(each, step) ? "bg-foreground" : "bg-foreground/20"
               )}
-              key={each.kind}
+              key={stepKey(each)}
             />
           ))}
         </ol>

@@ -10,10 +10,14 @@ export const PermissionIdSchema = z.enum(["accessibility", "screen"]);
 
 export type PermissionId = z.output<typeof PermissionIdSchema>;
 
-/** The three pages: Welcome, Allow access (every permission on one page), Done. */
+/**
+ * The pages: Welcome, Allow access (every permission on one page), any
+ * pages of the app's own, by id, then Done.
+ */
 export const OnboardingStepSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("welcome") }),
   z.object({ kind: z.literal("access") }),
+  z.object({ id: z.string().min(1).max(40), kind: z.literal("app") }),
   z.object({ kind: z.literal("done") }),
 ]);
 
@@ -81,6 +85,6 @@ export interface OnboardingView {
   readonly handOff: HandOff;
 }
 
-/** Whether two steps are the same one. */
+/** Whether two steps are the same one: an app's pages by their id. */
 export const sameStep = (a: OnboardingStep, b: OnboardingStep): boolean =>
-  a.kind === b.kind;
+  a.kind === "app" && b.kind === "app" ? a.id === b.id : a.kind === b.kind;

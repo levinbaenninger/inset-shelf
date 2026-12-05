@@ -30,6 +30,8 @@ export interface OnboardingWindowHandle {
   readonly isVisible: () => boolean;
   /** The close button: the flow decides what closing means. */
   readonly onClose: (listener: () => void) => void;
+  /** The page lost the keyboard or went away: a blur, a hide, a reload, or a crashed renderer. */
+  readonly onLeave: (listener: () => void) => void;
   /** Sizes the window to the page, keeping its middle where it was. */
   readonly fitHeight: (height: number) => void;
 }
@@ -134,6 +136,16 @@ export const createOnboardingWindow = (options: {
     },
     onClose: (listener) => {
       onClose = listener;
+    },
+    onLeave: (listener) => {
+      window.on("blur", listener);
+      window.on("hide", listener);
+      window.webContents.on("render-process-gone", listener);
+      window.webContents.on("did-start-navigation", (details) => {
+        if (details.isMainFrame && !details.isSameDocument) {
+          listener();
+        }
+      });
     },
     present: ({ floating, focus, place }) => {
       float(floating);

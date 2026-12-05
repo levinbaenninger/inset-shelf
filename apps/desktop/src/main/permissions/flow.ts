@@ -6,9 +6,10 @@ import type {
 } from "@shared/onboarding";
 import { z } from "zod";
 
-/** The flow's shape: the permissions it asks for, in the order of their rows. */
+/** The flow's shape: the permissions it asks for, in the order of their rows, and the app's own pages. */
 export interface FlowConfig {
   readonly permissions: readonly PermissionId[];
+  readonly appSteps: readonly string[];
 }
 
 export type Granted = (id: PermissionId) => boolean;
@@ -17,10 +18,11 @@ export const WELCOME: OnboardingStep = { kind: "welcome" };
 export const ACCESS: OnboardingStep = { kind: "access" };
 export const DONE: OnboardingStep = { kind: "done" };
 
-/** Every page, in order: Welcome, Allow access (when there is anything to ask for), Done. */
+/** Every page, in order: Welcome, Allow access (when there is anything to ask for), the app's pages, Done. */
 export const flowSteps = (config: FlowConfig): readonly OnboardingStep[] => [
   WELCOME,
   ...(config.permissions.length > 0 ? [ACCESS] : []),
+  ...config.appSteps.map((id): OnboardingStep => ({ id, kind: "app" })),
   DONE,
 ];
 
@@ -149,6 +151,11 @@ export const decideLaunch = (input: {
   }
 
   if (saved.status !== "active") {
+    return { kind: "none", write: null };
+  }
+
+  // An app page this build doesn't have, perhaps a newer build's: the record stays as it is.
+  if (saved.step.kind === "app" && !inFlow(input.config, saved.step)) {
     return { kind: "none", write: null };
   }
 

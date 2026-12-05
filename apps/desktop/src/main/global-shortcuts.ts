@@ -26,7 +26,8 @@ const ignore = (): void => undefined;
 
 export const createGlobalShortcuts = (
   deps: GlobalShortcutDeps,
-  actions: Readonly<Partial<Record<ShortcutId, () => void>>>
+  /** Each one hears the keys that fired it, which a change of keys under way may have replaced. */
+  actions: Readonly<Partial<Record<ShortcutId, (binding: string) => void>>>
 ): GlobalShortcuts => {
   let keys: ShortcutMap | null = null;
   let paused = false;
@@ -56,11 +57,15 @@ export const createGlobalShortcuts = (
 
     for (const id of GLOBAL_SHORTCUT_IDS) {
       const binding = keys[id];
-      const run = actions[id] ?? ignore;
+      const action = actions[id] ?? ignore;
 
       if (binding === null) {
         continue;
       }
+
+      const run = (): void => {
+        action(binding);
+      };
 
       const tap = tapOf(binding);
 

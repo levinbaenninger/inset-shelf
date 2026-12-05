@@ -55,6 +55,7 @@ const setUp = (
     readonly ranBefore?: boolean;
     readonly isMac?: boolean;
     readonly outsideMac?: boolean;
+    readonly appSteps?: readonly string[];
   } = {}
 ) => {
   const mac = options.mac ?? fakeMac();
@@ -80,6 +81,7 @@ const setUp = (
 
   const deps: OnboardingDeps = {
     appName: "Inset Shelf",
+    appSteps: options.appSteps,
     checks,
     handOff: {
       later: "Ask again later.",
@@ -314,6 +316,37 @@ describe(createOnboarding, () => {
     mac.clock.advance(ADVANCE_MS);
 
     expect(now()).toMatchObject({ presented: CENTERED, step: "done" });
+  });
+
+  it("shows the app's own page after Allow access, also a beat after the last grant, and back from Done", async () => {
+    const { mac, now, onboarding, store } = setUp({
+      appSteps: ["keys"],
+      mac: fakeMac({ screen: true }),
+    });
+
+    await onboarding.launch();
+
+    expect(now().steps).toStrictEqual(["welcome", "access", "app", "done"]);
+
+    onboarding.next();
+    onboarding.allow("accessibility");
+    mac.grant("accessibility");
+    mac.clock.advance(FAST_POLL_MS + ADVANCE_MS);
+
+    expect({
+      presented: now().presented,
+      saved: store.saved(),
+      step: onboarding.view().step,
+    }).toStrictEqual({
+      presented: CENTERED,
+      saved: record("active", { id: "keys", kind: "app" }),
+      step: { id: "keys", kind: "app" },
+    });
+
+    onboarding.next();
+    onboarding.back();
+
+    expect(onboarding.view().step).toStrictEqual({ id: "keys", kind: "app" });
   });
 
   it("goes back a page from Allow access and from Done", async () => {

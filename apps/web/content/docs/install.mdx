@@ -21,7 +21,7 @@ xattr -dr com.apple.quarantine "/Applications/Inset Shelf.app"
 
 On the first run, choose **Get Started** to reach **Allow access** if the app needs permissions. You can choose **Not now** to keep using the shelf without granting the remaining access.
 
-- **Accessibility** (**Device Control and Data Access** from macOS 27), for double Shift and for a browser page's address. **Allow** shows macOS's prompt and opens the right settings page. Turn on **Inset Shelf** there, and double Shift starts listening without a restart.
+- **Accessibility** (**Device Control and Data Access** from macOS 27), for double-tap shortcuts such as double Shift, for copying the text you select when you save it, and for a browser page's address. **Allow** shows macOS's prompt and opens the right settings page. Turn on **Inset Shelf** there, and double Shift starts listening without a restart.
 - **Screen & System Audio Recording**, for the title of the window an item came from and for window links. macOS applies it only after the app opens again, so the row then offers **Reopen to finish**.
 
 If **Inset Shelf** isn't in the list, drag the **Inset Shelf** tile from the setup window into it. **Set Up Permissions…** in the **Inset Shelf** menu or the menu bar icon's menu opens the window again.
@@ -37,13 +37,15 @@ Double Shift skips a clipboard that a password manager marked as private.
 
 macOS may also ask for **Automation** the first time the shelf reads a page address from Safari, Chrome, Edge, Brave, Arc, or another Chromium browser. Firefox and Zen use Accessibility instead.
 
+After **Allow access**, **Capture shortcut** asks whether Double Shift clashes with keys you already use, such as Search Everywhere in IntelliJ IDEA. Keep **Double Shift** or choose **Double Control** or **Double Option**. The choice is saved as you make it, so **Continue** keeps the keys you have. Click the practice field and tap the keys: the page says when Inset Shelf notices them and saves nothing. It checks that Inset Shelf notices the keys, not whether another app answers to them too. Until Accessibility is allowed, a double tap offers **Allow Accessibility** instead. Key combinations of your own from **Keyboard Shortcuts** can be practised without it, but saving the text you select in another app still needs Accessibility. If another app already holds keys you set in **Keyboard Shortcuts**, the page says they aren't available, so you can choose others.
+
 On the **Done** page, choose **Start Using Inset Shelf** or **Show Me Around**. The page also has **Open at Login**, the same switch as in **Settings > General**. It shows your current choice and changes only when you click it, so skipping setup or opening it again keeps that choice. When screenshot cards are on, they start once you finish or skip setup.
 
 ## Windows
 
 1. Download [the installer](https://github.com/levinbaenninger/inset-shelf/releases/latest/download/Inset-Shelf-win-x64.exe).
 2. If SmartScreen shows **Windows protected your PC**, click **More info**, then **Run anyway**.
-3. The first time the app opens, a short setup window offers **Open at Login** on its last page. **Not now** skips it, and **Settings > General** has the same switch. Windows asks for no permissions.
+3. The first time the app opens, a short setup window shows. Windows needs no permissions. **Capture shortcut** lets you keep Double Shift or choose **Double Ctrl** or **Double Alt**, with a practice field as on macOS. The last page offers **Open at Login**, the same switch as in **Settings > General**. **Not now** on the first page skips setup.
 4. Look for the Shelf mark in the notification area of the taskbar. Windows may put it behind the **^** arrow; drag it onto the taskbar to keep it in view. Click it to show or hide the shelf, and right-click it for its menu.
 
 ### Portable zips

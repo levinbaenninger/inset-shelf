@@ -14,6 +14,7 @@ import type { CaptureDetails } from "@shared/capture-details";
 import type { CodePlace } from "@shared/code-place";
 import {
   archiveContract,
+  CAPTURE_KEYS_STEP,
   captureContract,
   changelogContract,
   drawingContract,
@@ -249,6 +250,7 @@ import {
   firstRun,
   osMajor,
   SHELF_PERMISSIONS,
+  SHELF_STEPS,
   SHELF_HANDOFF,
   SHELF_TAGLINE,
   shelfOnboardingHandlers,
@@ -2584,8 +2586,15 @@ const start = async (): Promise<void> => {
       },
     },
     {
-      captureSelection: () => {
+      captureSelection: (fired) => {
         e2eLog("captureKeys");
+
+        // oxlint-disable-next-line no-use-before-define -- setup is made with the onboarding, below.
+        if (setup.catchCapture(fired)) {
+          // Practice on setup's capture keys page: nothing is copied or saved.
+          return;
+        }
+
         void (async () => {
           await keyMonitor.released(1000);
           await onDoubleTap();
@@ -2716,6 +2725,11 @@ const start = async (): Promise<void> => {
   recall.sync();
 
   let keysRunning = false;
+  // The monitor was started and didn't run: the native hook failed.
+  let keysFailed = false;
+
+  // Set once the onboarding's IPC server exists: the poll below starts the keys before it does.
+  let showSetup: () => void = ignore;
 
   /** Double Shift starts once Accessibility is granted. */
   const startKeys = (): void => {
@@ -2724,10 +2738,13 @@ const start = async (): Promise<void> => {
     }
 
     keysRunning = keyMonitor.start();
+    keysFailed = !keysRunning;
     controller.setStatus({ keys: keyPermission(keysRunning, true) });
 
     if (keysRunning) {
       e2eLog("keysReady");
+      // The capture keys page can offer practice now.
+      showSetup();
     }
   };
 
@@ -3302,19 +3319,51 @@ const start = async (): Promise<void> => {
 
   const loginItem = createLoginItem(app, process.platform);
 
-  // Open at Login on setup's Done and in Settings: one login item, and both windows show each change.
+  // Setup's own choices. Open at Login is one login item with Settings, and both windows show each change.
   const setup = createShelfSetup({
+    captureKeys: () => currentShortcuts().captureSelection,
+    shortcutsKeys: () => currentShortcuts().shortcuts,
+    keyMonitor: () => {
+      if (keysRunning) {
+        return "running";
+      }
+
+      return keysFailed ? "failed" : "waiting";
+    },
     loginItem,
+    onCaptureKeysPage: () => {
+      // oxlint-disable-next-line no-use-before-define -- the onboarding is made below.
+      if (!onboardingWindow.isFocused() || !onboarding.isOpen()) {
+        return false;
+      }
+
+      // oxlint-disable-next-line no-use-before-define -- the onboarding is made below.
+      const { step } = onboarding.view();
+
+      return step.kind === "app" && step.id === CAPTURE_KEYS_STEP;
+    },
+    onLeave: onboardingWindow.onLeave,
     onChange: () => {
       // oxlint-disable-next-line no-use-before-define -- the windows' servers are made below.
       onboardingServer.emit("setup", setup.view());
       // oxlint-disable-next-line no-use-before-define -- the windows' servers are made below.
       settingsServer.emit("view", settingsView());
     },
+    registered: () => !globalKeys.unavailable().includes("captureSelection"),
+    saveCaptureKeys: async (keys) =>
+      await saveShortcuts(
+        changeShortcut(
+          settings.current().shortcuts,
+          "captureSelection",
+          keys,
+          isMac
+        )
+      ),
   });
 
   const onboarding = createOnboarding({
     appName: PRODUCT_NAME,
+    appSteps: SHELF_STEPS,
     checks: permissions,
     mac: isMac,
     handOff: SHELF_HANDOFF,
@@ -3336,10 +3385,11 @@ const start = async (): Promise<void> => {
       startScreenshots();
     },
     onView: (view) => {
+      setup.pageShown(view.step);
       showOnboardingView(view);
     },
     osMajor: macVersion,
-    // Windows gets setup too, with nothing to allow: Done offers Open at Login.
+    // Windows gets setup too, with nothing to allow.
     outsideMac: true,
     permissions: SHELF_PERMISSIONS,
     pollFast: (on) => {
@@ -3412,6 +3462,10 @@ const start = async (): Promise<void> => {
 
   showOnboardingView = (view) => {
     onboardingServer.emit("view", view);
+  };
+
+  showSetup = () => {
+    onboardingServer.emit("setup", setup.view());
   };
 
   const drawingServer = serveContract(
@@ -5095,6 +5149,8 @@ const start = async (): Promise<void> => {
     refreshTray();
     refreshFloatingViews();
     shelfServer.emit("shortcuts", shortcutsView());
+    setup.shortcutsChanged();
+    showSetup();
   };
 
   updater.subscribe((next, previous) => {
