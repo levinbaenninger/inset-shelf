@@ -1,6 +1,7 @@
 import type { MenuItem } from "electron";
 import { describe, expect, it } from "vite-plus/test";
 
+import { isDrawingKey } from "./menu-keys";
 import type { KeyInput, MenuNode } from "./menu-keys";
 import {
   answerMenuKeys,
@@ -53,6 +54,7 @@ type FakePage = ReturnType<typeof fakePage>;
 
 const CTRL_SHIFT_N: KeyInput = {
   alt: false,
+  code: "KeyN",
   control: true,
   isAutoRepeat: false,
   key: "N",
@@ -75,10 +77,18 @@ const MENU: readonly Entry[] = [
       ],
     },
   },
+  {
+    label: "Help",
+    submenu: {
+      items: [
+        { accelerator: "CommandOrControl+/", label: "Keyboard Shortcuts" },
+      ],
+    },
+  },
 ];
 
 /** The shelf's page in its window, with Windows' key handler, the tracker and a record of what ran. */
-const setup = () => {
+const setup = (keeps: (input: KeyInput) => boolean = () => false) => {
   const page = fakePage();
   const window = fakeEmitter();
   const menus = createMenuOpenTracker<FakePage>();
@@ -87,7 +97,7 @@ const setup = () => {
 
   menus.watch(page, window);
   answerMenuKeys({
-    held: () => menus.isOpen(page),
+    keeps: (input) => menus.isOpen(page) || keeps(input),
     menu: () => MENU,
     onKey: (listener) => {
       keys.push(listener);
@@ -179,6 +189,41 @@ describe(createMenuOpenTracker, () => {
     menus.set(page, false);
 
     expect([press(CTRL_SHIFT_N), ran]).toStrictEqual([true, ["New Section…"]]);
+  });
+});
+
+describe(answerMenuKeys, () => {
+  // French AZERTY: Ctrl+Shift on the US . key types /, as Ctrl+/ does on a US layout.
+  const azertyGrow: KeyInput = {
+    ...CTRL_SHIFT_N,
+    code: "Period",
+    key: "/",
+  };
+
+  const usSlash: KeyInput = {
+    ...CTRL_SHIFT_N,
+    code: "Slash",
+    key: "/",
+    shift: false,
+  };
+
+  it("leaves the drawing's Ctrl+Shift+> to it, though AZERTY types / with it", () => {
+    const drawing = setup(isDrawingKey);
+    const shelf = setup();
+
+    expect([
+      drawing.press(azertyGrow),
+      drawing.press(usSlash),
+      drawing.ran,
+      shelf.press(azertyGrow),
+      shelf.ran,
+    ]).toStrictEqual([
+      false,
+      true,
+      ["Keyboard Shortcuts"],
+      true,
+      ["Keyboard Shortcuts"],
+    ]);
   });
 });
 

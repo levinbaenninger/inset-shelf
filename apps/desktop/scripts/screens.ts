@@ -3026,6 +3026,43 @@ const canvasPicture = async (page: Page): Promise<string> =>
 
 const PixelsSchema = z.array(z.number());
 
+type Box = { x: number; y: number; width: number; height: number } | null;
+
+/** Whether two boxes on the page share any of it; a missing one never does. */
+const overlaps = (a: Box, b: Box): boolean =>
+  a !== null &&
+  b !== null &&
+  a.x < b.x + b.width &&
+  b.x < a.x + a.width &&
+  a.y < b.y + b.height &&
+  b.y < a.y + a.height;
+
+/** The zoom the drawing window's percentage shows. */
+const zoomShown = async (page: Page): Promise<number> =>
+  Number(await page.locator("[data-zoom]").getAttribute("data-zoom"));
+
+/** Turns of the wheel with Ctrl held over a canvas point: a pinch, as Chromium reports one. */
+const pinchCanvas = async (
+  page: Page,
+  x: number,
+  y: number,
+  deltaY: number,
+  turns: number
+): Promise<void> => {
+  const at = await onCanvas(page, x, y);
+
+  await page.mouse.move(at.x, at.y);
+  await page.keyboard.down("Control");
+
+  for (let turn = 0; turn < turns; turn += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one turn after another, as a pinch sends them.
+    await page.mouse.wheel(0, deltaY);
+  }
+
+  await page.keyboard.up("Control");
+  await page.waitForTimeout(100);
+};
+
 /**
  * One column of the canvas, from `top` to `bottom`: [r, g, b, a] of its
  * first inked pixel, and how many CSS pixels are inked (a 7 px stroke is
@@ -3062,6 +3099,29 @@ const inkDown = async (
   return { color: inked[0] ?? [], run: inked.length / ratio };
 };
 
+/** How many CSS pixels of ink a column of the canvas holds between `top` and `bottom`, its edges' antialiasing counted by their cover: a line's thickness. */
+const inkCover = async (
+  page: Page,
+  x: number,
+  top: number,
+  bottom: number
+): Promise<number> =>
+  Number(
+    await page.evaluate(
+      `(() => {
+        const canvas = document.querySelector("canvas");
+        const ratio = canvas.width / canvas.clientWidth;
+        const top = Math.round(${top} * ratio);
+        const data = canvas.getContext("2d").getImageData(Math.round(${x} * ratio), top, 1, Math.round(${bottom} * ratio) - top).data;
+        let cover = 0;
+        for (let index = 3; index < data.length; index += 4) {
+          cover += data[index] / 255;
+        }
+        return cover / ratio;
+      })()`
+    )
+  );
+
 const near = (color: readonly number[], hex: string): boolean =>
   [1, 3, 5].every(
     (start, index) =>
@@ -3077,6 +3137,10 @@ const attributes = async (page: Page, selector: string, name: string) =>
       (nodes, attribute) => nodes.map((node) => node.getAttribute(attribute)),
       name
     );
+
+/** The drawing toolbar's stroke width and text size buttons, whichever show. */
+const PRESET_BUTTONS =
+  '[role="toolbar"][aria-label="Drawing tools"] > button:is([aria-label^="Stroke Width"], [aria-label^="Text Size"])';
 
 const isDark = async (page: Page): Promise<boolean> =>
   (await page.evaluate(
@@ -3149,7 +3213,7 @@ const onImage = async (
 
 /** Tabs on until the control with this name has focus. */
 const tabTo = async (page: Page, name: string): Promise<void> => {
-  for (let tab = 0; tab < 20; tab += 1) {
+  for (let tab = 0; tab < 30; tab += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one Tab at a time, as a person presses it.
     await page.keyboard.press("Tab");
 
@@ -3321,7 +3385,10 @@ const storedColors = async (page: Page): Promise<readonly string[]> =>
 
 /** The toolbar keeps 8 px from either edge of the window, on one line. */
 const toolbarFits = async (page: Page): Promise<string | null> => {
-  const toolbar = await page.getByRole("toolbar").boundingBox();
+  const toolbar = await page
+    .getByRole("toolbar", { name: "Drawing tools" })
+    .boundingBox();
+
   const width = page.viewportSize()?.width ?? 0;
 
   return toolbar !== null &&
@@ -25070,6 +25137,39 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
+    // Review: its pin key pressed again while → repeats picks the same pin, so one Undo still takes the whole hold back.
+    act: async (page) => {
+      await page.keyboard.press("p");
+      await page.keyboard.press("2");
+    },
+    check: async (page) => {
+      const before = await selectedPin(page).getAttribute("style");
+
+      await page.keyboard.down("ArrowRight");
+      await page.keyboard.down("ArrowRight");
+      await page.keyboard.press("2");
+      await page.keyboard.down("ArrowRight");
+      await page.keyboard.up("ArrowRight");
+
+      const held = await selectedPin(page).getAttribute("style");
+
+      await page.keyboard.press("Meta+z");
+
+      const undone = await drawingPins(page).nth(1).getAttribute("style");
+
+      if (held === before) {
+        return "holding → did not move the pin";
+      }
+
+      return undone === before
+        ? null
+        : `one Undo after holding → and pressing 2 again: ${undone}, not ${before}`;
+    },
+    data: { view: drawingView(LOGIN_PINS, false) },
+    name: "drawing-held-nudge-reselect",
+    page: "drawing",
+  },
+  {
     // Words still in the open text field are a mark the quit counts and Retry saves (red-team round 7).
     act: async (page) => {
       await page.getByRole("button", { exact: true, name: "Text" }).click();
@@ -25805,14 +25905,16 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
-    // Round 13: Tab from a selected box to an ink and the stroke keeps it selected, so Return and Space restyle it.
+    // Round 13: Tab from a selected box to an ink and the stroke width keeps it selected, so Return and Space restyle it. Space opens the strokes on the one shown, Tab goes to the next one, and Return picks it and goes back to the stroke button.
     act: async (page) => {
       await page.keyboard.press("r");
       await dragCanvas(page, [200, 200], [440, 340]);
       await tabTo(page, "Red");
       await page.keyboard.press("Enter");
-      await tabTo(page, "Thick stroke");
+      await tabTo(page, "Stroke Width: Bold");
       await page.keyboard.press("Space");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Enter");
     },
     check: async (page) => {
       const red = (await isDark(page)) ? "#f87171" : "#dc2626";
@@ -25826,16 +25928,23 @@ const SCENES: readonly Scene[] = [
 
       const edge = await inkDown(page, 320, 190, 210);
 
+      const focusedOn = await page.evaluate(
+        "document.activeElement?.getAttribute('aria-label') ?? null"
+      );
+
       const problems = [
         selected === 1
           ? null
           : `${selected} marks stayed selected with focus in the toolbar`,
-        isDeepStrictEqual(pressed, ["Select", "Red", "Thick stroke"])
+        isDeepStrictEqual(pressed, ["Select", "Red"])
           ? null
           : `the toolbar pressed ${JSON.stringify(pressed)}`,
-        near(edge.color, red) && edge.run >= 6
+        focusedOn === "Stroke Width: Extra Bold"
           ? null
-          : `Return on Red and Space on the stroke drew ${JSON.stringify(edge)}, not a thick ${red} edge`,
+          : `after picking Extra Bold, focus was on ${String(focusedOn)}, not the stroke button showing it`,
+        near(edge.color, red) && edge.run >= 5
+          ? null
+          : `Return on Red and on Extra Bold drew ${JSON.stringify(edge)}, not a thick ${red} edge`,
       ].filter((problem) => problem !== null);
 
       return problems.length === 0 ? null : problems.join("; ");
@@ -25845,13 +25954,16 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
-    // Feedback round 13: picking an ink and the thick stroke with a box selected restyles it, one ⌘Z step each.
+    // Feedback round 13: picking an ink and a stroke width with a box selected restyles it, one ⌘Z step each.
     act: async (page) => {
       await page.keyboard.press("r");
       await dragCanvas(page, [200, 200], [440, 340]);
       await page.getByRole("button", { exact: true, name: "Red" }).click();
       await page
-        .getByRole("button", { exact: true, name: "Thick stroke" })
+        .getByRole("button", { exact: true, name: "Stroke Width: Bold" })
+        .click();
+      await page
+        .getByRole("button", { exact: true, name: "Extra Bold" })
         .click();
     },
     check: async (page) => {
@@ -25867,6 +25979,14 @@ const SCENES: readonly Scene[] = [
 
       const thick = await inkDown(page, 320, 190, 210);
 
+      const shown = await page
+        .getByRole("button", { name: /^Stroke Width\b/u })
+        .getAttribute("aria-label");
+
+      const textSize = await page
+        .getByRole("button", { name: /^Text Size\b/u })
+        .count();
+
       await page.keyboard.press(`${mod}+z`);
 
       const thin = await inkDown(page, 320, 190, 210);
@@ -25876,10 +25996,13 @@ const SCENES: readonly Scene[] = [
       const before = await inkDown(page, 320, 190, 210);
 
       const problems = [
-        isDeepStrictEqual(pressed, ["Select", "Red", "Thick stroke"])
+        isDeepStrictEqual(pressed, ["Select", "Red"])
           ? null
           : `the toolbar pressed ${JSON.stringify(pressed)}`,
-        near(thick.color, red) && thick.run >= 6
+        shown === "Stroke Width: Extra Bold" && textSize === 0
+          ? null
+          : `the stroke button showed ${String(shown)} for the restyled box, with ${textSize} text size buttons`,
+        near(thick.color, red) && thick.run >= 5
           ? null
           : `the restyled box drew ${JSON.stringify(thick)}, not a thick ${red} edge`,
         near(thin.color, red) && thin.run <= 3
@@ -25897,12 +26020,1365 @@ const SCENES: readonly Scene[] = [
     page: "drawing",
   },
   {
-    check: toolbarFits,
+    // With text selected, the text size button, and no stroke button, opens S, M, L and XL above it. Extra Large grows the selected text, one ⌘Z step, and new words start in it; Small picked while they are typed leaves the field open and shrinks them, and ⌘⇧> grows them a step, to no size of the four.
+    act: async (page) => {
+      await typeText(page, 300, 260, "Grow me");
+      await page
+        .getByRole("button", { exact: true, name: "Text Size: Medium" })
+        .click();
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const outline = page.locator("[data-selected-mark]");
+      const field = page.getByRole("textbox", { exact: true, name: "Text" });
+      const sizeButton = page.getByRole("button", { name: /^Text Size\b/u });
+
+      const strokeButtons = await page
+        .getByRole("button", { name: /^Stroke Width\b/u })
+        .count();
+
+      const pressed = await page
+        .getByRole("dialog", { name: "Text Size" })
+        .locator("[aria-pressed=true]")
+        .allTextContents();
+
+      const before = await outline.boundingBox();
+
+      await page
+        .getByRole("button", { exact: true, name: "Extra Large" })
+        .click();
+      await page.waitForTimeout(100);
+
+      const grown = await outline.boundingBox();
+      const shown = await sizeButton.getAttribute("aria-label");
+
+      await page.keyboard.press(`${mod}+z`);
+      // Undo lets go of the selection; a click on the words selects them again.
+      await clickCanvas(page, 310, 260);
+
+      const undone = await outline.boundingBox();
+
+      // The words' own height: the outline stands 6 px off them on every side.
+      const ratio = (box: Box): number =>
+        before === null || box === null
+          ? 0
+          : (box.height - 12) / (before.height - 12);
+
+      const fontSize = async (): Promise<number> =>
+        await field.evaluate((node) =>
+          Number(getComputedStyle(node).fontSize.replace("px", ""))
+        );
+
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("t");
+      await clickCanvas(page, 300, 420);
+      await page.keyboard.type("Typing");
+
+      const typed = await fontSize();
+
+      await sizeButton.click();
+      await page.getByRole("button", { exact: true, name: "Small" }).click();
+      await page.waitForTimeout(100);
+
+      const picked = {
+        focused: await field.evaluate(
+          (node) => node === document.activeElement
+        ),
+        open: await field.count(),
+        size: await fontSize(),
+        value: await field.inputValue(),
+      };
+
+      await page.keyboard.press(`${mod}+Shift+Period`);
+
+      const stepped = {
+        shown: await sizeButton.getAttribute("aria-label"),
+        size: await fontSize(),
+      };
+
+      // Esc closes only the sizes: the words stay open.
+      await sizeButton.click();
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(150);
+
+      const escaped = {
+        field: await field.count(),
+        sizes: await page.getByRole("dialog", { name: "Text Size" }).count(),
+      };
+
+      const problems = [
+        isDeepStrictEqual(pressed, ["Medium"]) && strokeButtons === 0
+          ? null
+          : `the open sizes pressed ${JSON.stringify(pressed)}, not Medium, beside ${strokeButtons} stroke buttons`,
+        Math.abs(ratio(grown) - 1.8) < 0.1 && shown === "Text Size: Extra Large"
+          ? null
+          : `Extra Large made the text ${ratio(grown).toFixed(2)}× as tall, not 1.8×, and the button showed ${String(shown)}`,
+        Math.abs(ratio(undone) - 1) < 0.02
+          ? null
+          : `one ⌘Z left the text ${ratio(undone).toFixed(2)}× as tall as it was`,
+        Math.abs(typed - 36) < 0.5 &&
+        picked.open === 1 &&
+        picked.focused &&
+        picked.value === "Typing" &&
+        Math.abs(picked.size - 16) < 0.5
+          ? null
+          : `Small picked while typing left ${JSON.stringify(picked)}, from ${typed}px, not 16px from 36px`,
+        Math.abs(stepped.size / picked.size - 1.1) < 0.02 &&
+        stepped.shown === "Text Size"
+          ? null
+          : `⌘⇧> while typing left ${JSON.stringify(stepped)}, from ${picked.size}px`,
+        isDeepStrictEqual(escaped, { field: 1, sizes: 0 })
+          ? null
+          : `Esc with the sizes open over typed words left ${JSON.stringify(escaped)}`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
     data: { view: BLANK_DRAWING },
-    name: "drawing-narrowest",
+    name: "drawing-size-text",
+    page: "drawing",
+  },
+  {
+    // Pullfrog: Text Size clicked while typing, then Tab, moves into the sizes and leaves the words open; Space on Large sizes them and hands the keyboard back, so typing goes on; Esc in the sizes does too. Focus leaving the sizes for another control, as a click on Pen, keeps the words, as focus leaving them does.
+    act: async (page) => {
+      await page.keyboard.press("t");
+      await clickCanvas(page, 300, 260);
+      await page.keyboard.type("Typing");
+      await page
+        .getByRole("button", { exact: true, name: "Text Size: Medium" })
+        .click();
+    },
+    check: async (page) => {
+      const field = page.getByRole("textbox", { exact: true, name: "Text" });
+      const sizes = page.getByRole("dialog", { name: "Text Size" });
+
+      const state = async () => {
+        await page.waitForTimeout(150);
+
+        return {
+          field: (await field.count()) === 0 ? null : await field.inputValue(),
+          focused: await page.evaluate(
+            "document.activeElement?.getAttribute('aria-label') ?? null"
+          ),
+          sizes: await sizes.count(),
+        };
+      };
+
+      await page.keyboard.press("Tab");
+      const entered = await state();
+
+      if (
+        !isDeepStrictEqual(entered, {
+          field: "Typing",
+          focused: "Medium",
+          sizes: 1,
+        })
+      ) {
+        return `Tab from the words with the sizes open left ${JSON.stringify(entered)}`;
+      }
+
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Space");
+
+      const picked = {
+        ...(await state()),
+        shown: await page
+          .getByRole("button", { name: /^Text Size\b/u })
+          .getAttribute("aria-label"),
+      };
+
+      await page.keyboard.type(" on");
+      const typed = await state();
+
+      await page
+        .getByRole("button", { exact: true, name: "Text Size: Large" })
+        .click();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Escape");
+      const escaped = await state();
+
+      const reports = await dirtyReports(page);
+
+      await page
+        .getByRole("button", { exact: true, name: "Text Size: Large" })
+        .click();
+      await page.keyboard.press("Tab");
+      await page.getByRole("button", { exact: true, name: "Pen" }).click();
+
+      const left = {
+        ...(await state()),
+        kept: (await dirtyReports(page)) > reports,
+      };
+
+      const problems = [
+        isDeepStrictEqual(picked, {
+          field: "Typing",
+          focused: "Text",
+          shown: "Text Size: Large",
+          sizes: 0,
+        })
+          ? null
+          : `Space on Large left ${JSON.stringify(picked)}`,
+        isDeepStrictEqual(typed, {
+          field: "Typing on",
+          focused: "Text",
+          sizes: 0,
+        })
+          ? null
+          : `typing after the pick left ${JSON.stringify(typed)}`,
+        isDeepStrictEqual(escaped, {
+          field: "Typing on",
+          focused: "Text",
+          sizes: 0,
+        })
+          ? null
+          : `Esc in the sizes left ${JSON.stringify(escaped)}`,
+        left.field === null && left.sizes === 0 && left.kept
+          ? null
+          : `a click on Pen from the sizes left ${JSON.stringify(left)}`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-size-keys-over-words",
+    page: "drawing",
+  },
+  {
+    // Review: Space let go on Extra Large as a quit locks the page changes nothing, though the sizes are still closing.
+    act: async (page) => {
+      await typeText(page, 300, 260, "Grow me");
+      await tabTo(page, "Text Size: Medium");
+      await page.keyboard.press("Space");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+    },
+    check: async (page) => {
+      const outline = page.locator("[data-selected-mark]");
+      const before = await outline.boundingBox();
+      const reports = await dirtyReports(page);
+
+      await page.keyboard.down("Space");
+      await page.evaluate(
+        `globalThis.__emit("view", ${JSON.stringify({ ...BLANK_DRAWING, quitting: true })})`
+      );
+      await page.waitForTimeout(20);
+      await page.keyboard.up("Space");
+      await page.waitForTimeout(200);
+
+      const after = {
+        box: await outline.boundingBox(),
+        reports: await dirtyReports(page),
+        shown: await page
+          .getByRole("button", { name: /^Text Size\b/u })
+          .getAttribute("aria-label"),
+      };
+
+      return isDeepStrictEqual(after, {
+        box: before,
+        reports,
+        shown: "Text Size: Medium",
+      })
+        ? null
+        : `Space let go on Extra Large once a quit locked the page left ${JSON.stringify(after)}, from ${JSON.stringify({ before, reports })}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-size-locked",
+    page: "drawing",
+  },
+  {
+    // Review: focus leaving the open strokes for something outside the page lets go of the selection, so ⌫ there removes nothing.
+    act: async (page) => {
+      await drawStroke(page, 160);
+      await page.getByRole("button", { exact: true, name: "Save" }).click();
+      await page.getByRole("alert").waitFor();
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 260], [440, 380]);
+      await tabTo(page, "Stroke Width: Bold");
+      await page.keyboard.press("Space");
+      await page.getByRole("button", { name: "Show full message" }).click();
+    },
+    check: async (page) => {
+      const selected = await page.locator("[data-selected-mark]").count();
+      const reports = await dirtyReports(page);
+
+      await page.keyboard.press("Delete");
+      await page.waitForTimeout(100);
+
+      const removed = (await dirtyReports(page)) - reports;
+
+      return selected === 0 && removed === 0
+        ? null
+        : `with focus on Show full message, ${selected} marks stayed selected and Delete made ${removed} changes`;
+    },
+    data: {
+      saveFails: `The drawing could not be saved because the disk is full: ${"The shelf kept its last copy. ".repeat(30)}`,
+      view: BLANK_DRAWING,
+    },
+    name: "drawing-size-focus-leaves",
+    page: "drawing",
+  },
+  {
+    // Review: the menu bar's Duplicate and Undo leave the marks alone while focus is in the open strokes, the custom colour or a saved colour's menu, as their keys do.
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await tabTo(page, "Stroke Width: Bold");
+      await page.keyboard.press("Space");
+    },
+    check: async (page) => {
+      const reports = await dirtyReports(page);
+
+      const menuEdits = async () => {
+        await page.evaluate('globalThis.__emit("edit", "duplicate")');
+        await page.evaluate('globalThis.__emit("edit", "undo")');
+        await page.waitForTimeout(100);
+
+        return {
+          changes: (await dirtyReports(page)) - reports,
+          selected: await page.locator("[data-selected-mark]").count(),
+        };
+      };
+
+      const strokes = {
+        ...(await menuEdits()),
+        focused: await page.evaluate(
+          "document.activeElement?.getAttribute('aria-label') ?? null"
+        ),
+      };
+
+      // The custom colour picker keeps its keys as well.
+      await page.keyboard.press("Escape");
+      await page
+        .getByRole("button", { exact: true, name: "Custom Colour" })
+        .click();
+      await colorPicker(page).waitFor();
+
+      const colour = await menuEdits();
+
+      // So does a saved colour's right-click menu.
+      await page.keyboard.press("Escape");
+      await page
+        .getByRole("button", { exact: true, name: "Saved Colour #7C3AED" })
+        .click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Remove from Saved" }).waitFor();
+
+      const saved = await menuEdits();
+
+      const problems = [
+        isDeepStrictEqual(strokes, { changes: 0, focused: "Bold", selected: 1 })
+          ? null
+          : `the menu's Duplicate and Undo with focus on Bold left ${JSON.stringify(strokes)}`,
+        isDeepStrictEqual(colour, { changes: 0, selected: 1 })
+          ? null
+          : `the menu's Duplicate and Undo with the custom colour open left ${JSON.stringify(colour)}`,
+        isDeepStrictEqual(saved, { changes: 0, selected: 1 })
+          ? null
+          : `the menu's Duplicate and Undo with a saved colour's menu open left ${JSON.stringify(saved)}`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-size-menu-edit",
     page: "drawing",
     storage: SAVED_COLORS,
-    width: 680,
+  },
+  {
+    // Owner: lines and shapes take Excalidraw's three stroke widths, shown as lines, apart from the text sizes. A selected box shows only the stroke button; Thin restyles it and the next box, and with nothing selected the toolbar shows the text size for Text and the stroke width for every other tool.
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await page
+        .getByRole("button", { exact: true, name: "Stroke Width: Bold" })
+        .click();
+    },
+    check: async (page) => {
+      const strokes = page.getByRole("dialog", { name: "Stroke Width" });
+
+      const offered = await attributes(
+        page,
+        '[role="dialog"][aria-label="Stroke Width"] button',
+        "aria-label"
+      );
+
+      const pressed = await attributes(
+        page,
+        '[role="dialog"][aria-label="Stroke Width"] [aria-pressed=true]',
+        "aria-label"
+      );
+
+      const textSizes = await page
+        .getByRole("button", { name: /^Text Size\b/u })
+        .count();
+
+      await strokes.getByRole("button", { exact: true, name: "Thin" }).click();
+      await page.waitForTimeout(100);
+
+      const thin = await inkCover(page, 320, 190, 210);
+
+      // A click off the box lets go of it: the toolbar shows the next mark's, for each tool.
+      await clickCanvas(page, 800, 600);
+
+      const pickers = async (key: string) => {
+        await page.keyboard.press(key);
+
+        return await attributes(page, PRESET_BUTTONS, "aria-label");
+      };
+
+      const byTool = {
+        pen: await pickers("x"),
+        pin: await pickers("p"),
+        select: await pickers("v"),
+        text: await pickers("t"),
+      };
+
+      await page.keyboard.press("r");
+      await dragCanvas(page, [520, 200], [760, 340]);
+
+      const next = await inkCover(page, 640, 190, 210);
+
+      const problems = [
+        isDeepStrictEqual(offered, ["Thin", "Bold", "Extra Bold"]) &&
+        isDeepStrictEqual(pressed, ["Bold"]) &&
+        textSizes === 0
+          ? null
+          : `a selected box offered ${JSON.stringify(offered)}, pressed ${JSON.stringify(pressed)}, beside ${textSizes} text size buttons`,
+        Math.abs(thin - 1.5) < 0.3
+          ? null
+          : `Thin left the box's edge ${thin.toFixed(2)} px, not 1.5`,
+        isDeepStrictEqual(byTool, {
+          pen: ["Stroke Width: Thin"],
+          pin: ["Stroke Width: Thin"],
+          select: ["Stroke Width: Thin"],
+          text: ["Text Size: Medium"],
+        })
+          ? null
+          : `with nothing selected the toolbar showed ${JSON.stringify(byTool)}`,
+        Math.abs(next - 1.5) < 0.3
+          ? null
+          : `the next box drew a ${next.toFixed(2)} px edge, not Thin`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-stroke-picker",
+    page: "drawing",
+  },
+  {
+    // A thin box and a bold one, and words a step key grew, selected together: neither button shows a preset, and neither picker presses one.
+    act: async (page) => {
+      const mod = await commandKey(page);
+
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await page
+        .getByRole("button", { exact: true, name: "Stroke Width: Bold" })
+        .click();
+      await page.getByRole("button", { exact: true, name: "Thin" }).click();
+      await page.keyboard.press("r");
+      await dragCanvas(page, [520, 200], [760, 340]);
+      await page
+        .getByRole("button", { exact: true, name: "Stroke Width: Thin" })
+        .click();
+      await page.getByRole("button", { exact: true, name: "Bold" }).click();
+      await typeText(page, 220, 420, "In between");
+      await page.keyboard.press(`${mod}+Shift+Period`);
+      await page.keyboard.press("v");
+      await dragCanvas(page, [150, 150], [800, 520]);
+    },
+    check: async (page) => {
+      const shown = await attributes(page, PRESET_BUTTONS, "aria-label");
+
+      const pressedIn = async (name: string) => {
+        await page.getByRole("button", { exact: true, name }).click();
+
+        const pressed = await attributes(
+          page,
+          `[role="dialog"][aria-label="${name}"] [aria-pressed=true]`,
+          "aria-label"
+        );
+
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(150);
+
+        return pressed;
+      };
+
+      const pressed = {
+        size: await pressedIn("Text Size"),
+        stroke: await pressedIn("Stroke Width"),
+      };
+
+      const problems = [
+        isDeepStrictEqual(shown, ["Stroke Width", "Text Size"])
+          ? null
+          : `marks in between showed ${JSON.stringify(shown)}`,
+        isDeepStrictEqual(pressed, { size: [], stroke: [] })
+          ? null
+          : `the pickers pressed ${JSON.stringify(pressed)}`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-pickers-in-between",
+    page: "drawing",
+  },
+  {
+    // Review: opening one picker while the other is open leaves the new one open and the box and words selected: a click on Text Size with the strokes open from the keyboard, a click on Stroke Width with the sizes open, Tab and Space on Text Size with the strokes open, and the strokes from the custom colour and back.
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await typeText(page, 220, 420, "Both kinds");
+      await page.keyboard.press("v");
+      await dragCanvas(page, [150, 150], [520, 500]);
+      await tabTo(page, "Stroke Width: Bold");
+      await page.keyboard.press("Space");
+    },
+    check: async (page) => {
+      const shown = async () => {
+        await page.waitForTimeout(400);
+
+        return {
+          focused: await page.evaluate(
+            "document.activeElement?.getAttribute('aria-label') ?? null"
+          ),
+          open: await attributes(page, '[role="dialog"]', "aria-label"),
+          selected: await page.locator("[data-selected-mark]").count(),
+        };
+      };
+
+      const click = async (name: string) => {
+        await page.getByRole("button", { exact: true, name }).click();
+
+        return await shown();
+      };
+
+      // Focus was in the strokes, so it goes to the sizes.
+      const fromKeys = await click("Text Size: Medium");
+
+      if (
+        !isDeepStrictEqual(fromKeys, {
+          focused: "Medium",
+          open: ["Text Size"],
+          selected: 2,
+        })
+      ) {
+        return `a click on Text Size with the strokes open from the keyboard left ${JSON.stringify(fromKeys)}`;
+      }
+
+      // The page keeps focus, as after any click in the toolbar.
+      await page.keyboard.press("Escape");
+      await click("Text Size: Medium");
+      const clicked = await click("Stroke Width: Bold");
+
+      if (
+        !isDeepStrictEqual(clicked, {
+          focused: "Pins",
+          open: ["Stroke Width"],
+          selected: 2,
+        })
+      ) {
+        return `a click on Stroke Width with the sizes open left ${JSON.stringify(clicked)}`;
+      }
+
+      await tabTo(page, "Text Size: Medium");
+      await page.keyboard.press("Space");
+      const pressed = await shown();
+
+      if (
+        !isDeepStrictEqual(pressed, {
+          focused: "Medium",
+          open: ["Text Size"],
+          selected: 2,
+        })
+      ) {
+        return `Space on Text Size with the strokes open left ${JSON.stringify(pressed)}`;
+      }
+
+      // The custom colour, modal, takes focus from the strokes as it opens; left untouched, it changes nothing.
+      const reports = await dirtyReports(page);
+
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Space");
+
+      const colour = {
+        changes: 0,
+        strokes: await shown(),
+        opened: await click("Custom Colour"),
+      };
+
+      await page.keyboard.press("Escape");
+      colour.changes = (await dirtyReports(page)) - reports;
+
+      if (
+        !isDeepStrictEqual(colour, {
+          changes: 0,
+          opened: { focused: "Color", open: ["Custom Colour"], selected: 2 },
+          strokes: { focused: "Bold", open: ["Stroke Width"], selected: 2 },
+        })
+      ) {
+        return `switching with the custom colour left ${JSON.stringify(colour)}`;
+      }
+
+      // Back from the colour: a click on Stroke Width closes it, as any click away does, and leaves focus on Custom Colour; the next click opens the strokes, and they stay open as the page takes focus back.
+      await click("Custom Colour");
+
+      const strokeButton = await page
+        .locator('[aria-label="Stroke Width: Bold"]')
+        .boundingBox();
+
+      await page.mouse.click(
+        (strokeButton?.x ?? 0) + 8,
+        (strokeButton?.y ?? 0) + 8
+      );
+
+      const back = {
+        away: await shown(),
+        strokes: await click("Stroke Width: Bold"),
+      };
+
+      return isDeepStrictEqual(back, {
+        away: { focused: "Custom Colour", open: [], selected: 2 },
+        strokes: { focused: "Pins", open: ["Stroke Width"], selected: 2 },
+      })
+        ? null
+        : `switching back from the custom colour left ${JSON.stringify(back)}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-pickers-switch",
+    page: "drawing",
+  },
+  // A box and words selected together show both buttons, and the toolbar still fits the stress scenes' 600, and the window's least width with three saved colours. Extra Bold thickens only the box, one ⌘Z step.
+  ...[1040, 960, 760, 680, 600].map((width): Scene => ({
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await typeText(page, 220, 420, "Both kinds");
+      await page.keyboard.press("v");
+      await dragCanvas(page, [150, 150], [520, 500]);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      // The words' own outline, after the box's.
+      const outline = page.locator("[data-selected-mark]").last();
+
+      const toolbar = await page
+        .getByRole("toolbar", { name: "Drawing tools" })
+        .boundingBox();
+
+      const zoom = await page
+        .getByRole("toolbar", { name: "Zoom" })
+        .boundingBox();
+
+      const shown = await attributes(page, PRESET_BUTTONS, "aria-label");
+
+      const before = await outline.boundingBox();
+
+      await page
+        .getByRole("button", { exact: true, name: "Stroke Width: Bold" })
+        .click();
+      await page
+        .getByRole("button", { exact: true, name: "Extra Bold" })
+        .click();
+      await page.waitForTimeout(100);
+
+      const thick = await inkDown(page, 320, 190, 210);
+      const after = await outline.boundingBox();
+
+      const restyled = await attributes(page, PRESET_BUTTONS, "aria-label");
+
+      await page.keyboard.press(`${mod}+z`);
+
+      const undone = await inkDown(page, 320, 190, 210);
+
+      // The words keep their size.
+      const grew =
+        before === null || after === null
+          ? Number.NaN
+          : after.height - before.height;
+
+      const problems = [
+        toolbar !== null &&
+        toolbar.x >= 8 &&
+        toolbar.x + toolbar.width <= width - 8 &&
+        toolbar.height < 48
+          ? null
+          : `the toolbar must fit the window on one line: it spans ${JSON.stringify(toolbar)} in ${width}`,
+        // Beside the toolbar, the zoom buttons keep clear of it; above it, they never meet.
+        toolbar !== null &&
+        zoom !== null &&
+        (zoom.y + zoom.height <= toolbar.y ||
+          zoom.x + zoom.width + 8 <= toolbar.x)
+          ? null
+          : `the zoom buttons ${JSON.stringify(zoom)} crowd the toolbar ${JSON.stringify(toolbar)}`,
+        isDeepStrictEqual(shown, ["Stroke Width: Bold", "Text Size: Medium"])
+          ? null
+          : `a box and words selected showed ${JSON.stringify(shown)}`,
+        thick.run >= 5 &&
+        isDeepStrictEqual(restyled, [
+          "Stroke Width: Extra Bold",
+          "Text Size: Medium",
+        ]) &&
+        Math.abs(grew) < 0.5
+          ? null
+          : `Extra Bold drew the box ${JSON.stringify(thick)}, showed ${JSON.stringify(restyled)}, and grew the outline ${grew} px`,
+        undone.run > 0 && undone.run <= 3
+          ? null
+          : `one ⌘Z left the box ${JSON.stringify(undone)}, not Bold`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: BLANK_DRAWING },
+    name: `drawing-mixed-pickers-${width}`,
+    page: "drawing",
+    // Three saved colours, the toolbar at its widest, from the window's least width up: they need more than 600.
+    storage: width >= VIEWER_MIN.width ? SAVED_COLORS : {},
+    width,
+  })),
+  {
+    // Review: widening the window past 1040 moves the zoom buttons beside the toolbar, and Zoom In keeps focus, so Return still zooms and the selection stays.
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+      await tabTo(page, "Zoom In");
+    },
+    check: async (page) => {
+      await page.setViewportSize({
+        height: page.viewportSize()?.height ?? 560,
+        width: 1040,
+      });
+      await page.waitForTimeout(200);
+
+      const zoom = await page
+        .getByRole("toolbar", { name: "Zoom" })
+        .boundingBox();
+
+      const focusedOn = await page.evaluate(
+        "document.activeElement?.getAttribute('aria-label') ?? null"
+      );
+
+      const selected = await page.locator("[data-selected-mark]").count();
+      const before = await zoomShown(page);
+
+      await page.keyboard.press("Enter");
+
+      const after = await zoomShown(page);
+      const height = page.viewportSize()?.height ?? 0;
+
+      const problems = [
+        zoom !== null && zoom.x <= 16 && zoom.y + zoom.height >= height - 16
+          ? null
+          : `at 1040 the zoom buttons sat at ${JSON.stringify(zoom)}, not bottom-left`,
+        focusedOn === "Zoom In" && selected === 1
+          ? null
+          : `crossing 1040 left focus on ${String(focusedOn)} and ${selected} marks selected`,
+        after > before ? null : `Return then zoomed ${before}% to ${after}%`,
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-zoom-crossing",
+    page: "drawing",
+    width: 1039,
+  },
+  {
+    // Review: a held ⌘⇧> starts a new step when the selection changes under it, so one Undo takes back only what it did to the new selection.
+    act: async (page) => {
+      await typeText(page, 200, 160, "Alpha");
+      await typeText(page, 200, 360, "Beta");
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const outline = page.locator("[data-selected-mark]");
+
+      // The words' height, the one selected alone; the outline stands 6 px off them.
+      const heightOf = async (y: number): Promise<number> => {
+        await page.keyboard.press("Escape");
+        await clickCanvas(page, 210, y);
+
+        const box = await outline.boundingBox();
+
+        return (box?.height ?? 12) - 12;
+      };
+
+      const alpha = await heightOf(160);
+      const beta = await heightOf(360);
+
+      await heightOf(160);
+      await page.keyboard.down(mod);
+      await page.keyboard.down("Shift");
+      await page.keyboard.down("Period");
+      await clickCanvas(page, 210, 360);
+      await page.keyboard.down("Period");
+      await page.keyboard.up("Period");
+      await page.keyboard.up("Shift");
+      await page.keyboard.up(mod);
+      await page.keyboard.press(`${mod}+z`);
+
+      const ratios = [
+        (await heightOf(160)) / alpha,
+        (await heightOf(360)) / beta,
+      ].map((ratio) => Math.round(ratio * 100) / 100);
+
+      return Math.abs((ratios[0] ?? 0) - 1.1) < 0.03 &&
+        Math.abs((ratios[1] ?? 0) - 1) < 0.02
+        ? null
+        : `one Undo after holding ⌘⇧> on Alpha, then on Alpha and Beta, left them ${JSON.stringify(ratios)}× as tall, not [1.1, 1]`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-held-grow-selection",
+    page: "drawing",
+  },
+  // The zoom buttons sit in the top-right corner when the window is too narrow for them beside the toolbar, clear of the header and the pill: at the window's least width (VIEWER_MIN, 680) and the stress scenes' 600.
+  ...[600, 680].map((width): Scene => ({
+    act: async (page) => {
+      // The Pin tool's longest hint, a pin selected, is the widest the pill gets.
+      await page.keyboard.press("1");
+    },
+    check: async (page) => {
+      const toolbar = await page
+        .getByRole("toolbar", { name: "Drawing tools" })
+        .first()
+        .boundingBox();
+
+      const zoom = await page
+        .getByRole("toolbar", { name: "Zoom" })
+        .first()
+        .boundingBox();
+
+      const header = await page.locator("header").first().boundingBox();
+
+      const pill = await page
+        .locator("main p.rounded-full")
+        .first()
+        .boundingBox();
+
+      const problems = [
+        toolbar !== null &&
+        toolbar.x >= 8 &&
+        toolbar.x + toolbar.width <= width - 8 &&
+        toolbar.height < 48
+          ? null
+          : `the toolbar must fit the window on one line: it spans ${JSON.stringify(toolbar)} in ${width}`,
+        zoom !== null &&
+        header !== null &&
+        zoom.y >= header.y + header.height &&
+        zoom.x + zoom.width <= width - 8 &&
+        zoom.x + zoom.width >= width - 16
+          ? null
+          : `the zoom buttons must sit in the top-right corner, under the header: ${JSON.stringify({ header, zoom })}`,
+        pill === null ? "the Pin tool's hint must show" : null,
+        ...(
+          [
+            ["toolbar", toolbar],
+            ["header", header],
+            ["pill", pill],
+          ] as const
+        ).map(([name, other]) =>
+          overlaps(zoom, other)
+            ? `the zoom buttons ${JSON.stringify(zoom)} cover the ${name} ${JSON.stringify(other)}`
+            : null
+        ),
+      ].filter((problem) => problem !== null);
+
+      return problems.length === 0 ? null : problems.join("; ");
+    },
+    data: { view: drawingView(LOGIN_PINS, true) },
+    name: `drawing-narrowest-${width}`,
+    page: "drawing",
+    // Three saved colours, the toolbar at its widest, from the window's least width up: they need more than 600.
+    storage: width >= VIEWER_MIN.width ? SAVED_COLORS : {},
+    platforms: ["macos", "windows"],
+    width,
+  })),
+  {
+    // An endless page, as in Excalidraw: a pinch zooms at the pointer, ⌘0 goes back to 100%, ⇧1 fits the drawing, and Space with a drag or a scroll pans without drawing.
+    act: async (page) => {
+      await drawStroke(page, 200);
+      await typeText(page, 420, 300, "Zoomed in");
+      await page.keyboard.press("x");
+      await pinchCanvas(page, 320, 260, -10, 6);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const zoomed = await zoomShown(page);
+
+      const toolbar = await page
+        .getByRole("toolbar", { name: "Drawing tools" })
+        .boundingBox();
+
+      const zoom = await page
+        .getByRole("toolbar", { name: "Zoom" })
+        .boundingBox();
+
+      await page.keyboard.press(`${mod}+0`);
+
+      const reset = await zoomShown(page);
+
+      await page.keyboard.press(`${mod}+=`);
+
+      const stepped = await zoomShown(page);
+
+      await page.keyboard.press("Shift+Digit1");
+
+      const fitted = await canvasPicture(page);
+      const fit = await zoomShown(page);
+      const start = await onCanvas(page, 600, 400);
+
+      await page.keyboard.down("Space");
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x - 150, start.y - 90, { steps: 5 });
+      await page.mouse.up();
+      await page.keyboard.up("Space");
+
+      const panned = await canvasPicture(page);
+
+      // Chromium divides a synthetic wheel's turn by the device scale; a real one comes in page pixels.
+      const ratio = Number(await page.evaluate("devicePixelRatio"));
+
+      await page.mouse.wheel(-150 * ratio, -90 * ratio);
+      await page.waitForTimeout(100);
+
+      const back = await canvasPicture(page);
+
+      await page.keyboard.press("Shift+Digit1");
+
+      const refitted = await canvasPicture(page);
+
+      return (
+        [
+          zoomed > 100
+            ? null
+            : `a pinch out must zoom in, the page shows ${zoomed}%`,
+          overlaps(toolbar, zoom)
+            ? "the zoom buttons must not cover the toolbar"
+            : null,
+          reset === 100 && stepped === 110
+            ? null
+            : `⌘0 showed ${reset}% and ⌘= then ${stepped}%, not 100% and 110%`,
+          fit === 100 ? null : `⇧1 showed ${fit}%, not 100% for a small sketch`,
+          panned === fitted ? "Space and a drag must pan the page" : null,
+          back === fitted
+            ? null
+            : "a scroll as far back must show the page as before the drag",
+          refitted === fitted
+            ? null
+            : "Space and a drag with the pen must not draw",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-zoomed",
+    page: "drawing",
+  },
+  {
+    // A toolbar button clicked gives the keyboard back: Space with a drag pans rather than drawing, while Space on a tool reached with Tab still presses it.
+    act: async (page) => {
+      await drawStroke(page, 200);
+      await page.keyboard.press("Shift+Digit1");
+    },
+    check: async (page) => {
+      const tool = (name: string) =>
+        page.getByRole("button", { exact: true, name });
+
+      const before = await canvasPicture(page);
+
+      await tool("Pen").click();
+
+      const start = await onCanvas(page, 500, 300);
+
+      await page.keyboard.down("Space");
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x - 120, start.y - 60, { steps: 5 });
+      await page.mouse.up();
+      await page.keyboard.up("Space");
+      await page.keyboard.press("Shift+Digit1");
+
+      const after = await canvasPicture(page);
+
+      // Any toolbar button clicked does the same: Undo, then Space with a drag, still pans.
+      await tool("Undo").click();
+
+      const undone = await canvasPicture(page);
+
+      await page.keyboard.down("Space");
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x - 120, start.y - 60, { steps: 5 });
+      await page.mouse.up();
+      await page.keyboard.up("Space");
+      await page.keyboard.press("Shift+Digit1");
+
+      const afterUndo = await canvasPicture(page);
+
+      await tool("Rectangle").focus();
+      await page.keyboard.press("Space");
+
+      const pressedByKey = await tool("Rectangle").getAttribute("aria-pressed");
+
+      // Words being typed close as a tool is clicked, and the tool clicked stays picked.
+      await page.keyboard.press("t");
+      await clickCanvas(page, 300, 420);
+      await page.keyboard.type("Typed");
+      await tool("Ellipse").click();
+
+      const pressedAfterText =
+        await tool("Ellipse").getAttribute("aria-pressed");
+
+      return (
+        [
+          after === before
+            ? null
+            : "Space and a drag after clicking the Pen tool must pan, not draw",
+          afterUndo === undone
+            ? null
+            : "Space and a drag after clicking Undo must pan, not draw",
+          pressedByKey === "true"
+            ? null
+            : "Space on a tool reached by keyboard must pick it",
+          pressedAfterText === "true"
+            ? null
+            : "a tool clicked while typing words must stay picked",
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-tool-click-space",
+    page: "drawing",
+  },
+  {
+    // Zoomed on an image, the screenshot moves and grows with the marks and pins on it.
+    act: async (page) => {
+      await pinchCanvas(page, 700, 300, -10, 8);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+
+      /** The first pin's tip as a share of the image's width and height. */
+      const pinOnImage = async () => {
+        const image = await page.locator("img").first().boundingBox();
+        const pin = await drawingPins(page).first().boundingBox();
+
+        return image === null || pin === null
+          ? null
+          : {
+              width: image.width,
+              x: Math.round(
+                ((pin.x + pin.width / 2 - image.x) / image.width) * 100
+              ),
+            };
+      };
+
+      const zoomed = await pinOnImage();
+
+      await page.keyboard.press(`${mod}+0`);
+
+      const fitted = await pinOnImage();
+
+      return zoomed !== null &&
+        fitted !== null &&
+        zoomed.width > fitted.width * 1.3 &&
+        Math.abs(zoomed.x - fitted.x) <= 1
+        ? null
+        : `zoomed, the image and its pin must grow together: ${JSON.stringify({ fitted, zoomed })}`;
+    },
+    data: { view: drawingView(LOGIN_PINS, false) },
+    name: "drawing-annotate-zoomed",
+    page: "drawing",
+  },
+  {
+    // Words running off the screenshot's right edge: their corner handle out there grabs that corner, not the one across from it. The drag itself stays on the screenshot, so the words shrink toward their top-left.
+    act: async (page) => {
+      const mod = await commandKey(page);
+
+      // Zoomed out, so the handle off the screenshot is still in the window.
+      for (let notch = 0; notch < 4; notch += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one step after another.
+        await page.keyboard.press(`${mod}+-`);
+      }
+
+      const image = await page.locator("img").first().boundingBox();
+      const perDip = (image?.width ?? 0) / (LOGIN.widthPx / LOGIN.pixelsPerDip);
+
+      await page.keyboard.press("v");
+      await page.mouse.click(
+        (image?.x ?? 0) + 930 * perDip,
+        (image?.y ?? 0) + 572 * perDip
+      );
+    },
+    check: async (page) => {
+      const image = await page.locator("img").first().boundingBox();
+      const outline = page.locator("[data-selected-mark]");
+      const before = await outline.boundingBox();
+      const corner = await page.locator('[data-handle="1,1"]').boundingBox();
+
+      if (image === null || before === null || corner === null) {
+        return "the words off the screenshot's edge must be selected, with a bottom-right handle";
+      }
+
+      const grab = {
+        x: corner.x + corner.width / 2,
+        y: corner.y + corner.height / 2,
+      };
+
+      if (grab.x <= image.x + image.width + 12) {
+        return `the handle must sit off the screenshot for this check, at ${JSON.stringify(grab)}`;
+      }
+
+      await page.mouse.move(grab.x, grab.y);
+      await page.mouse.down();
+      await page.mouse.move(before.x + 10, before.y + 10, { steps: 6 });
+      await page.mouse.up();
+
+      const after = await outline.boundingBox();
+
+      return after !== null &&
+        Math.abs(after.x - before.x) < 2 &&
+        Math.abs(after.y - before.y) < 2 &&
+        after.width < before.width - 20
+        ? null
+        : `the corner off the screenshot must scale the words from their top-left: ${JSON.stringify({ after, before })}`;
+    },
+    data: {
+      view: drawingView([], false, [
+        {
+          at: { x: 900, y: 560 },
+          color: "red",
+          kind: "text",
+          size: 24,
+          text: "Off the edge",
+        },
+      ]),
+    },
+    name: "drawing-annotate-edge-handle",
+    page: "drawing",
+  },
+  {
+    // A click off the screenshot adds nothing: panned out of view, Pin, Pen and Text on the empty page leave the marks as they were, and ⇧P there drops its pin in the screenshot's middle.
+    act: async (page) => {
+      await keepSavedMarks(page);
+
+      const at = await onCanvas(page, 400, 300);
+      // Chromium divides a synthetic wheel's turn by the device scale; a real one comes in page pixels.
+      const ratio = Number(await page.evaluate("devicePixelRatio"));
+
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.wheel(4000 * ratio, 0);
+      await page.waitForTimeout(100);
+    },
+    check: async (page) => {
+      const image = await page.locator("img").first().boundingBox();
+      const canvas = await page.locator("canvas").first().boundingBox();
+
+      if (image === null || canvas === null || overlaps(image, canvas)) {
+        return `the screenshot must be out of view for this check: it spans ${JSON.stringify(image)} over the page's ${JSON.stringify(canvas)}`;
+      }
+
+      await page.keyboard.press("p");
+      await clickCanvas(page, 400, 300);
+      await page.keyboard.press("x");
+      await dragCanvas(page, [300, 200], [500, 320]);
+      // The pointer is still off the screenshot, where the drag ended.
+      await page.keyboard.press("Shift+P");
+      await page.keyboard.press("t");
+      await clickCanvas(page, 600, 240);
+
+      const fields = await page
+        .getByRole("textbox", { exact: true, name: "Text" })
+        .count();
+
+      await page.getByRole("button", { exact: true, name: "Save" }).click();
+
+      const kept = await takeKept(page);
+
+      const expected = {
+        marks: KEPT,
+        pins: [
+          ...LOGIN_PINS.map(({ x, y }) => ({ x, y })),
+          // The screenshot's middle, in its pixels.
+          { x: LOGIN.widthPx / 2, y: LOGIN.heightPx / 2 },
+        ],
+        width: LOGIN.widthPx,
+      };
+
+      return (
+        [
+          fields === 0
+            ? null
+            : "a click with Text off the screenshot must not open a field",
+          isDeepStrictEqual(kept, expected)
+            ? null
+            : `Save kept ${JSON.stringify(kept)}, not the marks as they were and one pin in the screenshot's middle`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: {
+      pictureBytes: true,
+      view: drawingView(LOGIN_PINS, false, KEPT),
+    },
+    name: "drawing-annotate-off-image",
+    page: "drawing",
+  },
+  {
+    // A scroll or ⌘= while a handle is held leaves the view where it is, so the box grows only by the pointer's own move; let go, a scroll pans again.
+    act: async (page) => {
+      await page.keyboard.press("r");
+      await dragCanvas(page, [200, 200], [440, 340]);
+    },
+    check: async (page) => {
+      const mod = await commandKey(page);
+      const outline = page.locator("[data-selected-mark]");
+      const before = await outline.boundingBox();
+      const corner = await page.locator('[data-handle="1,1"]').boundingBox();
+
+      if (before === null || corner === null) {
+        return "the box just drawn must be selected, with a bottom-right handle";
+      }
+
+      const grab = {
+        x: corner.x + corner.width / 2,
+        y: corner.y + corner.height / 2,
+      };
+
+      // Chromium divides a synthetic wheel's turn by the device scale; a real one comes in page pixels.
+      const ratio = Number(await page.evaluate("devicePixelRatio"));
+
+      await page.mouse.move(grab.x, grab.y);
+      await page.mouse.down();
+      await page.mouse.move(grab.x + 10, grab.y + 10, { steps: 2 });
+      await page.mouse.wheel(200 * ratio, 0);
+      await page.keyboard.press(`${mod}+=`);
+      await page.waitForTimeout(100);
+      await page.mouse.move(grab.x + 11, grab.y + 10);
+      await page.mouse.up();
+
+      const held = await zoomShown(page);
+      const after = await outline.boundingBox();
+
+      await page.mouse.wheel(200 * ratio, 0);
+      await page.waitForTimeout(100);
+
+      const panned = await outline.boundingBox();
+
+      return (
+        [
+          after !== null &&
+          held === 100 &&
+          Math.abs(after.width - before.width - 11) < 3 &&
+          Math.abs(after.height - before.height - 10) < 3
+            ? null
+            : `a scroll and ⌘= with the handle held must leave the view at 100% and grow the box only by the pointer's 11 × 10 px: it showed ${held}%, ${JSON.stringify({ after, before })}`,
+          after !== null &&
+          panned !== null &&
+          Math.abs(after.x - 200 - panned.x) < 2
+            ? null
+            : `let go, a scroll must pan the page again: the box went from ${JSON.stringify(after)} to ${JSON.stringify(panned)}`,
+        ]
+          .filter((problem) => problem !== null)
+          .join("; ") || null
+      );
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-resize-scroll-held",
+    page: "drawing",
+  },
+  {
+    // As in Excalidraw, a pen stroke has a box's eight handles: a corner scales it, its stroke as wide as before.
+    act: async (page) => {
+      await drawStroke(page, 200);
+      await page.keyboard.press("v");
+      await page.mouse.click(260, 220);
+    },
+    check: async (page) => {
+      const handles = await page.locator("[data-handle]").count();
+      const outline = page.locator("[data-selected-mark]");
+      const before = await outline.boundingBox();
+      const corner = await page.locator('[data-handle="1,1"]').boundingBox();
+
+      if (handles !== 8 || before === null || corner === null) {
+        return `a selected pen stroke showed ${handles} handles, not 8`;
+      }
+
+      const grab = {
+        x: corner.x + corner.width / 2,
+        y: corner.y + corner.height / 2,
+      };
+
+      await page.mouse.move(grab.x, grab.y);
+      await page.mouse.down();
+      await page.mouse.move(grab.x + 120, grab.y + 40, { steps: 6 });
+      await page.mouse.up();
+
+      const after = await outline.boundingBox();
+
+      return after !== null &&
+        Math.abs(after.width - before.width - 120) < 3 &&
+        Math.abs(after.height - before.height - 40) < 3
+        ? null
+        : `dragging its corner must grow the stroke by the drag: ${JSON.stringify({ after, before })}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-resize-pen",
+    page: "drawing",
+  },
+  {
+    // Selected text has four corner handles; a corner drag scales its words from the opposite corner.
+    act: async (page) => {
+      await typeText(page, 300, 260, "Resize me");
+    },
+    check: async (page) => {
+      const handles = await attributes(page, "[data-handle]", "data-handle");
+      const outline = page.locator("[data-selected-mark]");
+      const before = await outline.boundingBox();
+      const corner = await page.locator('[data-handle="1,1"]').boundingBox();
+
+      if (handles.length !== 4 || before === null || corner === null) {
+        return `selected text showed handles ${JSON.stringify(handles)}, not its four corners`;
+      }
+
+      const grab = {
+        x: corner.x + corner.width / 2,
+        y: corner.y + corner.height / 2,
+      };
+
+      await page.mouse.move(grab.x, grab.y);
+      await page.mouse.down();
+      // The words' own box: the outline stands 6 px off it on every side.
+      const words = { height: before.height - 12, width: before.width - 12 };
+
+      await page.mouse.move(grab.x + words.width, grab.y + words.height, {
+        steps: 6,
+      });
+      await page.mouse.up();
+
+      const after = await outline.boundingBox();
+
+      // Twice as large, within a few pixels of how the face measures, and still from the same top-left corner.
+      return after !== null &&
+        Math.abs(after.x - before.x) < 2 &&
+        Math.abs(after.y - before.y) < 2 &&
+        Math.abs((after.height - 12) / words.height - 2) < 0.1 &&
+        Math.abs((after.width - 12) / words.width - 2) < 0.1
+        ? null
+        : `dragging a corner must scale the text from the opposite one: ${JSON.stringify({ after, before })}`;
+    },
+    data: { view: BLANK_DRAWING },
+    name: "drawing-resize-text",
+    page: "drawing",
   },
   {
     // Just wider than where the buttons draw smaller: the widest the toolbar gets for its window.

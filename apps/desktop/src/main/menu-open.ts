@@ -129,22 +129,22 @@ export interface MenuKeyDeps<Entry> {
   readonly onKey: (listener: KeyListener) => void;
   /** The app menu's entries now. */
   readonly menu: () => readonly Entry[];
-  /** Whether the page has a menu open, which then takes every key. */
-  readonly held: () => boolean;
+  /** Whether the page keeps this key: a menu open in it takes every key. */
+  readonly keeps: (input: KeyInput) => boolean;
   readonly run: (entry: Entry) => void;
 }
 
 /**
  * Runs the app menu's entry for a key press in this page (item 8): on
  * Windows the frameless windows have no menu bar to take the keys from.
- * Preventing the event also keeps it from the page and its menus. While a
- * menu is open in the page, every key is left to it.
+ * Preventing the event also keeps it from the page and its menus. A key the
+ * page keeps, as every key while a menu is open in it, is left to it.
  */
 export const answerMenuKeys = <Entry extends MenuNode<Entry>>(
   deps: MenuKeyDeps<Entry>
 ): void => {
   deps.onKey((event, input) => {
-    if (deps.held()) {
+    if (deps.keeps(input)) {
       return;
     }
 

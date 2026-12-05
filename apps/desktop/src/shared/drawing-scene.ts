@@ -17,8 +17,15 @@ export const DRAWING_COLORS = [
   "orange",
 ] as const;
 
-const Coordinate = z.number().min(-1_000_000).max(1_000_000);
-const Size = z.number().positive().max(10_000);
+/** How far from its corner a saved mark may be, in DIP; the page keeps pointers within it. */
+export const COORDINATE_MAX = 1_000_000;
+
+const Coordinate = z.number().min(-COORDINATE_MAX).max(COORDINATE_MAX);
+
+/** The largest stroke width or text size a saved mark may have, in DIP. */
+export const SIZE_MAX = 10_000;
+
+const Size = z.number().positive().max(SIZE_MAX);
 
 const PointSchema = z.object({ x: Coordinate, y: Coordinate });
 

@@ -14,6 +14,7 @@ import type { KeyInput, MenuNode } from "./menu-keys";
 
 const press = (key: string, modifiers: Partial<KeyInput> = {}): KeyInput => ({
   alt: false,
+  code: "",
   control: false,
   isAutoRepeat: false,
   key,
@@ -275,6 +276,7 @@ describe("Plus", () => {
         matchesAccelerator(
           {
             alt: false,
+            code: "Equal",
             control: true,
             isAutoRepeat: false,
             key: "+",

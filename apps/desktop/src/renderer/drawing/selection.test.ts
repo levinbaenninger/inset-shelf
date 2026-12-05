@@ -1,3 +1,4 @@
+import { SIZE_MAX } from "@shared/drawing-scene";
 import { describe, expect, it } from "vite-plus/test";
 
 import { pinsOf } from "./pins";
@@ -10,6 +11,7 @@ import {
   handlesOf,
   insideSelection,
   markAt,
+  MIN_TEXT_SIZE,
   marksWithin,
   moveMarks,
   NOTHING,
@@ -18,11 +20,13 @@ import {
   resize,
   restyle,
   shownStyle,
+  stepTextSize,
+  TEXT_STEP,
   withText,
 } from "./selection";
 import type { Reach } from "./selection";
 import { commit, emptyHistory, redo, undo } from "./sketch";
-import type { Mark, SegmentMark, TextMark } from "./sketch";
+import type { Mark, PenMark, SegmentMark, TextMark } from "./sketch";
 
 /** Every character is half the font size wide. */
 const measure = (text: string, size: number): number =>
@@ -68,6 +72,18 @@ const label: TextMark = {
   kind: "text",
   size: 20,
   text: "Hi there",
+};
+
+/** A pen stroke whose points span 0–200 across and 0–100 down. */
+const scribble: PenMark = {
+  color: "ink",
+  kind: "pen",
+  points: [
+    { x: 0, y: 0 },
+    { x: 100, y: 50 },
+    { x: 200, y: 100 },
+  ],
+  width: 3,
 };
 
 const pin = (x: number, y: number): Mark => ({ at: { x, y }, kind: "pin" });
@@ -149,11 +165,16 @@ describe(insideSelection, () => {
 
 describe(resize, () => {
   it("drags a box's corner and leaves the opposite corner in place", () => {
-    const corner = handleAt(box, { x: 204, y: 164 }, 6, 4);
+    const corner = handleAt(
+      box,
+      { x: 204, y: 164 },
+      { padding: 4, reach: 6 },
+      measure
+    );
 
     expect(corner).toStrictEqual({ kind: "side", x: 1, y: 1 });
     expect(
-      corner === null ? null : resize(box, corner, { x: 30, y: -20 })
+      corner === null ? null : resize(box, corner, { x: 30, y: -20 }, measure)
     ).toStrictEqual({
       ...box,
       from: { x: 100, y: 100 },
@@ -163,14 +184,14 @@ describe(resize, () => {
 
   it("grabs a handle anywhere in the square its reach spans, corners included, and not past it", () => {
     expect([
-      handleAt(box, { x: 214, y: 174 }, 12, 4),
-      handleAt(box, { x: 217, y: 164 }, 12, 4),
+      handleAt(box, { x: 214, y: 174 }, { padding: 4, reach: 12 }, measure),
+      handleAt(box, { x: 217, y: 164 }, { padding: 4, reach: 12 }, measure),
     ]).toStrictEqual([{ kind: "side", x: 1, y: 1 }, null]);
   });
 
   it("drags a box's top side only up and down", () => {
     expect(
-      resize(box, { kind: "side", x: 0, y: -1 }, { x: 40, y: -30 })
+      resize(box, { kind: "side", x: 0, y: -1 }, { x: 40, y: -30 }, measure)
     ).toStrictEqual({
       ...box,
       from: { x: 100, y: 70 },
@@ -179,18 +200,260 @@ describe(resize, () => {
   });
 
   it("moves one end of a line or arrow", () => {
-    const end = handleAt(arrow, { x: 302, y: 98 }, 6, 4);
+    const end = handleAt(
+      arrow,
+      { x: 302, y: 98 },
+      { padding: 4, reach: 6 },
+      measure
+    );
 
     expect(end).toStrictEqual({ end: "to", kind: "end" });
     expect(
-      end === null ? null : resize(arrow, end, { x: 50, y: 0 })
+      end === null ? null : resize(arrow, end, { x: 50, y: 0 }, measure)
     ).toStrictEqual({ ...arrow, to: { x: 350, y: 100 } });
   });
 
-  it("gives boxes eight handles, lines two, and text and pens none", () => {
+  it("gives boxes and pen strokes eight handles, text its four corners, and lines their two ends", () => {
     expect(
-      [box, ring, line, label].map((mark) => handlesOf(mark, 4).length)
-    ).toStrictEqual([8, 8, 2, 0]);
+      [box, ring, scribble, label, line].map(
+        (mark) => handlesOf(mark, { padding: 4, reach: 6 }, measure).length
+      )
+    ).toStrictEqual([8, 8, 8, 4, 2]);
+  });
+
+  it("stretches a pen stroke one way from a side, its stroke as wide as it was", () => {
+    expect(
+      resize(scribble, { kind: "side", x: 1, y: 0 }, { x: 200, y: 30 }, measure)
+    ).toStrictEqual({
+      ...scribble,
+      points: [
+        { x: 0, y: 0 },
+        { x: 200, y: 50 },
+        { x: 400, y: 100 },
+      ],
+    });
+  });
+
+  it("scales a pen stroke both ways from a corner, keeping its shape with Shift", () => {
+    const corner = handleAt(
+      scribble,
+      { x: 204, y: 104 },
+      { padding: 4, reach: 6 },
+      measure
+    );
+
+    const by = { x: 200, y: 0 };
+
+    expect(corner).toStrictEqual({ kind: "side", x: 1, y: 1 });
+    expect(
+      corner === null
+        ? []
+        : [
+            resize(scribble, corner, by, measure),
+            resize(scribble, corner, by, measure, true),
+          ].map((mark) => (mark.kind === "pen" ? mark.points.at(-1) : null))
+    ).toStrictEqual([
+      { x: 400, y: 100 },
+      { x: 360, y: 180 },
+    ]);
+  });
+
+  it("flips a pen stroke dragged past its opposite side, as a box does", () => {
+    expect(
+      resize(scribble, { kind: "side", x: 1, y: 0 }, { x: -300, y: 0 }, measure)
+    ).toStrictEqual({
+      ...scribble,
+      points: [
+        { x: 0, y: 0 },
+        { x: -50, y: 50 },
+        { x: -100, y: 100 },
+      ],
+    });
+  });
+
+  it("leaves a flat pen stroke flat, rather than spread it by nothing", () => {
+    const flat: PenMark = {
+      ...scribble,
+      points: [
+        { x: 0, y: 10 },
+        { x: 50, y: 10 },
+      ],
+    };
+
+    expect(
+      resize(flat, { kind: "side", x: 0, y: 1 }, { x: 0, y: 40 }, measure)
+    ).toStrictEqual(flat);
+  });
+
+  it("scales text from the corner opposite the one dragged", () => {
+    const grown = resize(
+      label,
+      { kind: "side", x: 1, y: 1 },
+      { x: 80, y: 25 },
+      measure
+    );
+
+    const fromTopLeft = resize(
+      label,
+      { kind: "side", x: -1, y: -1 },
+      { x: -80, y: -25 },
+      measure
+    );
+
+    // "Hi there" at 20 is 80 × 25, from (10, 10); twice as large, the bottom-right corner stays at (90, 35).
+    expect([grown, fromTopLeft]).toStrictEqual([
+      { ...label, size: 40 },
+      { ...label, at: { x: -70, y: -15 }, size: 40 },
+    ]);
+  });
+
+  it("keeps text at least a few units tall, and puts it the other side of its corner when dragged past it", () => {
+    const corner = { kind: "side", x: 1, y: 1 } as const;
+
+    expect([
+      resize(label, corner, { x: -79, y: -24.7 }, measure),
+      resize(label, corner, { x: -160, y: -50 }, measure),
+    ]).toStrictEqual([
+      { ...label, size: MIN_TEXT_SIZE },
+      { ...label, at: { x: -70, y: -15 } },
+    ]);
+  });
+});
+
+describe(handlesOf, () => {
+  /** Handles 6 units off the mark, grabbed 12 units from their middle: the page's at 100%. */
+  const grips = { padding: 6, reach: 12 };
+  const dot: PenMark = { ...scribble, points: [{ x: 50, y: 50 }] };
+
+  const dash: PenMark = {
+    ...scribble,
+    points: [
+      { x: 0, y: 50 },
+      { x: 80, y: 50 },
+    ],
+  };
+
+  it("leaves a pen dot without handles, and a flat stroke only those that stretch it along", () => {
+    expect([
+      handlesOf(dot, grips, measure),
+      handlesOf(dash, grips, measure).map(({ handle }) => handle),
+    ]).toStrictEqual([
+      [],
+      [
+        { kind: "side", x: 1, y: 0 },
+        { kind: "side", x: -1, y: 0 },
+      ],
+    ]);
+  });
+
+  it("offers no handle on a mark too small on screen for its middle to stay free to move", () => {
+    const small = { ...box, to: { x: 110, y: 110 } };
+    const short = { ...line, to: { x: 20, y: 300 } };
+
+    expect([
+      handlesOf(small, grips, measure).length,
+      handlesOf(short, grips, measure).length,
+      handlesOf(box, grips, measure).length,
+      handlesOf(line, grips, measure).length,
+    ]).toStrictEqual([0, 0, 8, 2]);
+  });
+
+  it("picks the nearest handle where two reach over the same point", () => {
+    // A box 30 units tall: its right side's handle and bottom-right corner's both reach y = 124.
+    const flat = { ...box, to: { x: 200, y: 130 } };
+
+    expect([
+      handleAt(flat, { x: 204, y: 124 }, { padding: 4, reach: 12 }, measure),
+      handleAt(flat, { x: 204, y: 128 }, { padding: 4, reach: 12 }, measure),
+    ]).toStrictEqual([
+      { kind: "side", x: 1, y: 0 },
+      { kind: "side", x: 1, y: 1 },
+    ]);
+  });
+});
+
+describe("a resize that changes nothing", () => {
+  it("leaves the same marks, so it makes no step and keeps Redo", () => {
+    const smallest = { ...label, size: MIN_TEXT_SIZE };
+    const dot: PenMark = { ...scribble, points: [{ x: 50, y: 50 }] };
+    const marks = [smallest, dot];
+
+    const shrink = (index: number) =>
+      releaseGesture(
+        marks,
+        new Set([index]),
+        {
+          from: { x: 0, y: 0 },
+          handle: { kind: "side", x: 1, y: 1 },
+          index,
+          keepAspect: false,
+          kind: "resize",
+          to: { x: -1, y: -1 },
+        },
+        measure
+      ).marks;
+
+    expect([shrink(0), shrink(1)]).toStrictEqual([marks, marks]);
+    expect(shrink(0)).toBe(marks);
+    expect(shrink(1)).toBe(marks);
+  });
+
+  it("leaves a pen stroke exactly as it was when a side's handle moves only along it", () => {
+    const stroke: PenMark = {
+      ...scribble,
+      points: [
+        { x: -0.1, y: 0 },
+        { x: 0.3, y: 0.7 },
+        { x: 1.2, y: 1 },
+      ],
+    };
+
+    const marks = [stroke];
+
+    const along = releaseGesture(
+      marks,
+      new Set([0]),
+      {
+        from: { x: 1, y: 0.5 },
+        handle: { kind: "side", x: 1, y: 0 },
+        index: 0,
+        keepAspect: false,
+        kind: "resize",
+        to: { x: 1, y: 5.5 },
+      },
+      measure
+    ).marks;
+
+    expect(along).toBe(marks);
+  });
+});
+
+describe("a resize that would leave nothing to grab", () => {
+  it("keeps an arrow's end off the other end", () => {
+    const pointer: SegmentMark = {
+      color: "ink",
+      from: { x: 0, y: 0 },
+      kind: "arrow",
+      to: { x: 100, y: 0 },
+      width: 2,
+    };
+
+    expect(
+      resize(pointer, { end: "to", kind: "end" }, { x: -100, y: 0 }, measure)
+    ).toBe(pointer);
+  });
+
+  it("never grows text that is already below the smallest size by shrinking it", () => {
+    const tiny = { ...label, size: 2 };
+
+    const shrunk = resize(
+      tiny,
+      { kind: "side", x: 1, y: 1 },
+      { x: -1, y: -0.5 },
+      measure
+    );
+
+    expect(shrunk.kind === "text" ? shrunk.size : null).toBe(2);
   });
 });
 
@@ -273,41 +536,202 @@ describe(duplicateMarks, () => {
 });
 
 describe(restyle, () => {
-  it("gives the selection the ink and the stroke a new mark would get at this scale", () => {
+  it("gives the selection the ink, and the stroke or size a new mark would get at this scale", () => {
     const restyled = restyle(
       [box, label, pin(1, 1), line],
       new Set([0, 1, 2]),
-      { color: "red", stroke: "thick" },
+      { color: "red", size: "xl", stroke: "extra" },
       2
     );
 
     expect(restyled).toStrictEqual([
-      { ...box, color: "red", width: 3.5 },
-      { ...label, color: "red", size: 15 },
+      { ...box, color: "red", width: 3 },
+      { ...label, color: "red", size: 18 },
       pin(1, 1),
       line,
     ]);
   });
 
+  it("restyles only lines and shapes with a stroke, and only text with a size", () => {
+    const marks = [box, label, scribble];
+
+    expect(
+      restyle(marks, new Set([0, 1, 2]), { stroke: "thin" }, 1)
+    ).toStrictEqual([
+      { ...box, width: 1.5 },
+      label,
+      { ...scribble, width: 1.5 },
+    ]);
+    expect(restyle(marks, new Set([0, 1, 2]), { size: "s" }, 1)).toStrictEqual([
+      box,
+      { ...label, size: 16 },
+      scribble,
+    ]);
+  });
+
   it("returns the same marks when nothing changes, so no step is made", () => {
-    const marks = [line];
+    const marks = [line, label];
 
     expect(restyle(marks, new Set([0]), { color: "red" }, 1)).toBe(marks);
+    expect(restyle(marks, new Set([0, 1]), { stroke: "bold" }, 1)).toBe(marks);
+    expect(restyle(marks, new Set([0, 1]), { size: "m" }, 1)).toBe(marks);
+    expect(restyle(marks, new Set([0]), { size: "xl" }, 1)).toBe(marks);
   });
 });
 
 describe(shownStyle, () => {
-  const next = { color: "orange", stroke: "thin" } as const;
+  const next = { color: "orange", size: "l", stroke: "thin" } as const;
+
+  /** What the toolbar shows with every one of the marks selected, under Select. */
+  const shownFor = (marks: readonly Mark[], scale = 1) =>
+    shownStyle(marks, new Set(marks.keys()), null, scale, "select", next);
 
   it("shows what the selection shares, and nothing where it differs", () => {
     expect(
-      shownStyle([box, line], new Set([0, 1]), null, 1, next)
-    ).toStrictEqual({ color: null, stroke: "thin" });
+      shownStyle([box, line], new Set([0, 1]), null, 1, "select", next)
+    ).toStrictEqual({ color: null, size: null, stroke: { value: "bold" } });
   });
 
-  it("shows the next mark's style when only pins or nothing is selected", () => {
-    expect(shownStyle([pin(1, 1)], new Set([0]), null, 1, next)).toBe(next);
-    expect(shownStyle([box], NOTHING, null, 1, next)).toBe(next);
+  it("shows the stroke picker for lines and shapes, the text size picker for text, and both for a mix", () => {
+    expect(
+      [[box], [label], [box, label, pin(1, 1)]].map((marks) => {
+        const { size, stroke } = shownFor(marks);
+
+        return [stroke, size];
+      })
+    ).toStrictEqual([
+      [{ value: "bold" }, null],
+      [null, { value: "m" }],
+      [{ value: "bold" }, { value: "m" }],
+    ]);
+  });
+
+  it("shows a preset for lines and text drawn in it, at the scale they were drawn at", () => {
+    const large = [
+      { ...box, width: 3 },
+      { ...label, size: 14 },
+    ];
+
+    expect([
+      shownFor(large, 2).stroke,
+      shownFor(large, 2).size,
+      shownFor([{ ...label, size: 36 }]).size,
+      shownFor([{ ...box, width: 1.5 }]).stroke,
+      shownFor([box, { ...label, size: 16 }, { ...label, size: 20 }]).size,
+    ]).toStrictEqual([
+      { value: "extra" },
+      { value: "l" },
+      { value: "xl" },
+      { value: "thin" },
+      { value: null },
+    ]);
+  });
+
+  it("shows no preset for marks in between, as after a corner drag, a step key or the sizes before strokes", () => {
+    const stepped = stepTextSize([label], new Set([0]), "grow");
+
+    expect([
+      shownFor(stepped).size,
+      shownFor([{ ...box, width: 4 }]).stroke,
+      shownFor([{ ...box, width: 3.02 }]).stroke,
+      ...[2, 5, 8].map((width) => shownFor([{ ...box, width }]).stroke),
+    ]).toStrictEqual([
+      { value: null },
+      { value: null },
+      { value: "bold" },
+      { value: null },
+      { value: null },
+      { value: null },
+    ]);
+  });
+
+  it("shows only the size of the words being typed, over the selection", () => {
+    const draft = {
+      at: { x: 0, y: 0 },
+      color: "ink",
+      index: null,
+      size: 28,
+      value: "",
+    } as const;
+
+    expect(
+      shownStyle([box], new Set([0]), draft, 1, "select", next)
+    ).toStrictEqual({ color: "ink", size: { value: "l" }, stroke: null });
+  });
+
+  it("shows the next mark's style for the tool when only pins or nothing is selected", () => {
+    const strokes = {
+      color: "orange",
+      size: null,
+      stroke: { value: "thin" },
+    };
+
+    expect([
+      shownStyle([pin(1, 1)], new Set([0]), null, 1, "pin", next),
+      shownStyle([box], NOTHING, null, 1, "select", next),
+      shownStyle([box], NOTHING, null, 1, "pen", next),
+      shownStyle([pin(1, 1)], new Set([0]), null, 1, "text", next),
+    ]).toStrictEqual([
+      strokes,
+      strokes,
+      strokes,
+      { color: "orange", size: { value: "l" }, stroke: null },
+    ]);
+  });
+});
+
+/** Each mark's text size, null for others. */
+const sizes = (marks: readonly Mark[]) =>
+  marks.map((mark) => (mark.kind === "text" ? mark.size : null));
+
+describe(stepTextSize, () => {
+  it("grows the selected text 10% about its top-left and leaves the rest", () => {
+    const other = { ...label, at: { x: 0, y: 200 } };
+    const grown = stepTextSize([label, box, other], new Set([0, 1]), "grow");
+
+    expect(grown).toStrictEqual([
+      { ...label, size: 20 * TEXT_STEP },
+      box,
+      other,
+    ]);
+  });
+
+  it("shrinks by as much as it grows, so one undoes the other", () => {
+    const grown = stepTextSize([label], new Set([0]), "grow");
+    const [back] = sizes(stepTextSize(grown, new Set([0]), "shrink"));
+
+    expect(back).toBeCloseTo(20, 9);
+  });
+
+  it("returns the same marks when no text is selected, so no step is made", () => {
+    const marks = [label, box];
+
+    expect([
+      stepTextSize(marks, new Set([1]), "grow"),
+      stepTextSize(marks, NOTHING, "shrink"),
+    ]).toStrictEqual([marks, marks]);
+    expect(stepTextSize(marks, new Set([1]), "grow")).toBe(marks);
+  });
+
+  it("stops at the sizes a corner drag keeps, with no step there", () => {
+    const smallest = [{ ...label, size: MIN_TEXT_SIZE }];
+    const largest = [{ ...label, size: SIZE_MAX }];
+    const nearSmallest = [{ ...label, size: MIN_TEXT_SIZE * 1.05 }];
+
+    expect(stepTextSize(smallest, new Set([0]), "shrink")).toBe(smallest);
+    expect(stepTextSize(largest, new Set([0]), "grow")).toBe(largest);
+    expect(
+      sizes(stepTextSize(nearSmallest, new Set([0]), "shrink"))
+    ).toStrictEqual([MIN_TEXT_SIZE]);
+  });
+
+  it("never grows text written zoomed in, under the least size, by shrinking it, and still grows it", () => {
+    const tiny = [{ ...label, size: 0.5 }];
+
+    expect(stepTextSize(tiny, new Set([0]), "shrink")).toBe(tiny);
+    expect(sizes(stepTextSize(tiny, new Set([0]), "grow"))).toStrictEqual([
+      0.5 * TEXT_STEP,
+    ]);
   });
 });
 
@@ -344,11 +768,26 @@ describe(withText, () => {
 });
 
 describe(releaseGesture, () => {
+  it("draws a drag of a few screen pixels zoomed in, where it spans less than a drawing unit, but not a click", () => {
+    const short = {
+      ...line,
+      from: { x: 10, y: 10 },
+      kind: "arrow" as const,
+      to: { x: 11, y: 10 },
+    };
+
+    const drag = (scale: number) =>
+      releaseGesture([], NOTHING, { kind: "draw", mark: short, scale }, measure)
+        .marks;
+
+    expect([drag(30), drag(1)]).toStrictEqual([[short], []]);
+  });
+
   it("selects a shape just drawn, but not a pen stroke", () => {
     const drawnBox = releaseGesture(
       [line],
       NOTHING,
-      { kind: "draw", mark: box },
+      { kind: "draw", mark: box, scale: 1 },
       measure
     );
 
@@ -363,6 +802,7 @@ describe(releaseGesture, () => {
           points: [{ x: 1, y: 1 }],
           width: 3,
         },
+        scale: 1,
       },
       measure
     );
@@ -435,13 +875,19 @@ describe("history of edits", () => {
 
     const resized = commit(
       moved,
-      gestureMarks(moved.present, new Set([0]), {
-        from: { x: 0, y: 0 },
-        handle: { kind: "side", x: 1, y: 0 },
-        index: 0,
-        kind: "resize",
-        to: { x: 20, y: 0 },
-      })
+      gestureMarks(
+        moved.present,
+        new Set([0]),
+        {
+          from: { x: 0, y: 0 },
+          handle: { kind: "side", x: 1, y: 0 },
+          index: 0,
+          keepAspect: false,
+          kind: "resize",
+          to: { x: 20, y: 0 },
+        },
+        measure
+      )
     );
 
     const duplicated = commit(

@@ -5,6 +5,7 @@ import {
   EXPORT_SCALE,
   exportFrame,
   fontFor,
+  framedMarks,
   TEXT_LEADING,
   TEXT_SIZE,
 } from "./sketch";
@@ -267,7 +268,7 @@ export const loadFonts = async (marks: readonly Mark[]): Promise<void> => {
   }
 
   const [latin] = await Promise.all([
-    document.fonts.load(fontFor(TEXT_SIZE.thin), "Aa"),
+    document.fonts.load(fontFor(TEXT_SIZE.m), "Aa"),
     ...texts.map(
       async (mark) => await document.fonts.load(fontFor(mark.size), mark.text)
     ),
@@ -286,8 +287,11 @@ export const loadFonts = async (marks: readonly Mark[]): Promise<void> => {
 
 /**
  * A PNG of everything drawn, trimmed with padding, at twice the page's size
- * on the page as it looked: dark in the dark theme, with the frame it was
- * cut to, measured in the loaded font. Null when nothing is drawn.
+ * (smaller when that would be too large), on the page as it looked: dark in
+ * the dark theme. It comes with the frame it was cut to, measured in the
+ * loaded font, and the marks as it draws them, in its DIP: those are the
+ * marks to keep, so a drawing opened again looks as its picture does. Null
+ * when nothing is drawn.
  */
 export const exportPng = async (
   marks: readonly Mark[],
@@ -295,6 +299,7 @@ export const exportPng = async (
 ): Promise<{
   readonly png: Uint8Array<ArrayBuffer>;
   readonly frame: ExportFrame;
+  readonly marks: readonly Mark[];
 } | null> => {
   await loadFonts(marks);
 
@@ -311,15 +316,20 @@ export const exportPng = async (
     throw new Error("The drawing could not be turned into an image.");
   }
 
-  renderSketch(ctx, marks, EXPORT_SCALE, {
+  const placed = framedMarks(marks, frame);
+
+  renderSketch(ctx, placed, EXPORT_SCALE, {
     background: pageColor(dark),
-    origin: frame.origin,
     palette: paletteFor(dark),
   });
 
   const blob = await canvas.convertToBlob({ type: "image/png" });
 
-  return { frame, png: new Uint8Array(await blob.arrayBuffer()) };
+  return {
+    frame,
+    marks: placed,
+    png: new Uint8Array(await blob.arrayBuffer()),
+  };
 };
 
 export interface AnnotatedImage {

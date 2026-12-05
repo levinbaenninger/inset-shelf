@@ -8,10 +8,14 @@
  * This file only matches; it knows nothing about Electron's objects.
  */
 
+import { textSizeKey } from "@shared/drawing-keys";
+
 /** The parts of Electron's Input this matcher reads. */
 export interface KeyInput {
   readonly type: string;
   readonly key: string;
+  /** The key's place, as on a US keyboard: "Period". */
+  readonly code: string;
   readonly control: boolean;
   readonly shift: boolean;
   readonly alt: boolean;
@@ -173,3 +177,21 @@ export const menuEntryForKey = <T extends MenuNode<T>>(
 
   return null;
 };
+
+/**
+ * The drawing's Ctrl+Shift+> and Ctrl+Shift+<, which the drawing window
+ * keeps from the menu: French AZERTY types / with Ctrl+Shift on the . key,
+ * which would otherwise open Keyboard Shortcuts.
+ */
+export const isDrawingKey = (input: KeyInput): boolean =>
+  textSizeKey(
+    {
+      altKey: input.alt,
+      code: input.code,
+      ctrlKey: input.control,
+      key: input.key,
+      metaKey: input.meta,
+      shiftKey: input.shift,
+    },
+    false
+  ) !== null;

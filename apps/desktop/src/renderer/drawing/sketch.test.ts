@@ -1,3 +1,6 @@
+import { parseSceneFile, sceneFileText } from "@shared/drawing-scene";
+import type { StrokeMark } from "@shared/drawing-scene";
+import { PIN_BOX } from "@shared/pin-shape";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -10,8 +13,12 @@ import {
   clearMarks,
   emptyHistory,
   EXPORT_PADDING,
+  EXPORT_MAX_AREA,
+  EXPORT_MAX_SIDE,
   EXPORT_SCALE,
+  EXPORT_SHRUNK_MARGIN,
   exportFrame,
+  framedMarks,
   isVisible,
   PLAIN_VIEW,
   redo,
@@ -132,9 +139,37 @@ describe(arrowhead, () => {
   it("is null for a zero-length arrow", () => {
     expect(arrowhead({ x: 4, y: 4 }, { x: 4, y: 4 }, 3)).toBeNull();
   });
+
+  it("scales with its arrow, so an arrow saved smaller keeps its shape", () => {
+    const factor = 0.05;
+
+    const scaled = (point: Point | undefined) =>
+      point === undefined
+        ? undefined
+        : { x: point.x * factor, y: point.y * factor };
+
+    const head = arrowhead({ x: 0, y: 0 }, { x: 100, y: 0 }, 3);
+
+    const small = arrowhead(
+      { x: 0, y: 0 },
+      { x: 100 * factor, y: 0 },
+      3 * factor
+    );
+
+    expect([small?.base, small?.left, small?.right].map(tenths)).toStrictEqual(
+      [head?.base, head?.left, head?.right].map(scaled).map(tenths)
+    );
+  });
 });
 
 describe(isVisible, () => {
+  it("counts a drag in screen pixels: a tenth of a unit at 3000% draws, ten units at 10% do not", () => {
+    expect([
+      isVisible({ ...line(0), to: { x: 0.1, y: 0 } }, 30),
+      isVisible({ ...line(0), to: { x: 10, y: 0 } }, 0.1),
+    ]).toStrictEqual([true, false]);
+  });
+
   it("drops clicks with the mark tools and blank text, but keeps a pen dot", () => {
     expect(isVisible({ ...line(0), to: { x: 1, y: 1 } })).toBeFalsy();
     expect(isVisible(line(0))).toBeTruthy();
@@ -181,13 +216,13 @@ describe(markBounds, () => {
         from: { x: 0, y: 0 },
         kind: "arrow",
         to: { x: 100, y: 0 },
-        width: 2,
+        width: 3,
       },
       measure
     );
 
-    expect(box?.y).toBeCloseTo(-7.2 - 1);
-    expect(box?.height).toBeCloseTo(14.4 + 2);
+    expect(box?.y).toBeCloseTo(-7.2 - 1.5);
+    expect(box?.height).toBeCloseTo(14.4 + 3);
   });
 
   it("measures text from its top-left corner", () => {
@@ -205,6 +240,18 @@ describe(markBounds, () => {
     ).toStrictEqual({ height: 20 * TEXT_LEADING, width: 40, x: 5, y: 6 });
   });
 });
+
+/** Two dots far apart on the endless page. */
+const farApart = (gap: number): Mark[] => [
+  { color: "ink", kind: "pen", points: [{ x: -gap, y: 0 }], width: 3 },
+  {
+    at: { x: gap, y: gap / 4 },
+    color: "red",
+    kind: "text",
+    size: 20,
+    text: "far",
+  },
+];
 
 describe(exportFrame, () => {
   it("is null for an empty page", () => {
@@ -236,6 +283,7 @@ describe(exportFrame, () => {
       origin: { x: 98 - EXPORT_PADDING, y: -1 - EXPORT_PADDING },
       pixelHeight: (123 + 2 * EXPORT_PADDING) * EXPORT_SCALE,
       pixelWidth: (113 + 2 * EXPORT_PADDING) * EXPORT_SCALE,
+      scale: EXPORT_SCALE,
     });
   });
 
@@ -250,7 +298,152 @@ describe(exportFrame, () => {
       origin: { x: 8 - EXPORT_PADDING, y: 8 - EXPORT_PADDING },
       pixelHeight: (4 + 2 * EXPORT_PADDING) * EXPORT_SCALE,
       pixelWidth: (4 + 2 * EXPORT_PADDING) * EXPORT_SCALE,
+      scale: EXPORT_SCALE,
     });
+  });
+
+  it("saves marks drawn far apart smaller, within what a canvas can hold", () => {
+    const frame = exportFrame(farApart(900_000), measure);
+
+    expect(
+      frame && [
+        frame.scale < EXPORT_SCALE,
+        frame.pixelWidth <= EXPORT_MAX_SIDE,
+        frame.pixelHeight <= EXPORT_MAX_SIDE,
+        frame.pixelWidth * frame.pixelHeight <= EXPORT_MAX_AREA,
+      ]
+    ).toStrictEqual([true, true, true, true]);
+  });
+
+  it("keeps the marks of a picture saved smaller in its DIP, so the scene file opens again where the picture has them", () => {
+    const frame = exportFrame(farApart(900_000), measure);
+    const saved = frame === null ? [] : framedMarks(farApart(900_000), frame);
+
+    const drawn = saved.filter(
+      (mark): mark is StrokeMark => mark.kind !== "pin"
+    );
+
+    const opened = parseSceneFile(
+      new TextEncoder().encode(sceneFileText(drawn))
+    );
+
+    const text = opened?.find((mark) => mark.kind === "text");
+
+    // In the picture's pixels: its DIP × EXPORT_SCALE.
+    const textRight =
+      text?.kind === "text"
+        ? (text.at.x + measure(text.text, text.size)) * EXPORT_SCALE
+        : 0;
+
+    expect(opened).toHaveLength(2);
+    // The text's right edge is the shrunk picture's margin from the picture's, within a pixel of rounding.
+    expect(
+      Math.abs((frame?.pixelWidth ?? 0) - textRight - EXPORT_SHRUNK_MARGIN)
+    ).toBeLessThan(1);
+  });
+
+  it("keeps room for pins at the size main draws them, on a picture saved smaller", () => {
+    const marks: Mark[] = [
+      ...farApart(900_000),
+      { at: { x: -900_000, y: -10 }, kind: "pin" },
+      { at: { x: 900_000, y: 225_030 }, kind: "pin" },
+    ];
+
+    const frame = exportFrame(marks, measure);
+    const saved = frame === null ? [] : framedMarks(marks, frame);
+
+    // Where main draws each pin, in the picture's pixels: PIN_BOX around the tip, at EXPORT_SCALE pixels per DIP.
+    const room = saved.flatMap((mark) => {
+      if (mark.kind !== "pin" || frame === null) {
+        return [];
+      }
+
+      const tip = {
+        x: Math.round(mark.at.x * EXPORT_SCALE),
+        y: Math.round(mark.at.y * EXPORT_SCALE),
+      };
+
+      return [
+        tip.x + PIN_BOX.x * EXPORT_SCALE >= 0 &&
+          tip.y + PIN_BOX.y * EXPORT_SCALE >= 0 &&
+          tip.x + (PIN_BOX.x + PIN_BOX.width) * EXPORT_SCALE <=
+            frame.pixelWidth &&
+          tip.y + (PIN_BOX.y + PIN_BOX.height) * EXPORT_SCALE <=
+            frame.pixelHeight,
+      ];
+    });
+
+    expect([
+      frame !== null && frame.scale < EXPORT_SCALE / 10,
+      frame !== null &&
+        frame.pixelWidth <= EXPORT_MAX_SIDE &&
+        frame.pixelHeight <= EXPORT_MAX_SIDE &&
+        frame.pixelWidth * frame.pixelHeight <= EXPORT_MAX_AREA,
+      room,
+    ]).toStrictEqual([true, true, [true, true]]);
+  });
+
+  it("keeps a short arrow's shaft in a picture saved smaller, and in its scene file", () => {
+    const marks: Mark[] = [
+      ...farApart(900_000),
+      {
+        color: "ink",
+        from: { x: 0, y: 0 },
+        kind: "arrow",
+        to: { x: 100, y: 0 },
+        width: 3,
+      },
+    ];
+
+    const frame = exportFrame(marks, measure);
+    const saved = frame === null ? [] : framedMarks(marks, frame);
+
+    const drawn = saved.filter(
+      (mark): mark is StrokeMark => mark.kind !== "pin"
+    );
+
+    const arrow = parseSceneFile(
+      new TextEncoder().encode(sceneFileText(drawn))
+    )?.find((mark) => mark.kind === "arrow");
+
+    const head =
+      arrow?.kind === "arrow"
+        ? arrowhead(arrow.from, arrow.to, arrow.width)
+        : null;
+
+    // As drawn, the head is 12 of the arrow's 100 units: the shaft keeps the other 88.
+    const shaft =
+      arrow?.kind === "arrow" && head !== null
+        ? Math.hypot(head.base.x - arrow.from.x, head.base.y - arrow.from.y) /
+          Math.hypot(arrow.to.x - arrow.from.x, arrow.to.y - arrow.from.y)
+        : 0;
+
+    expect([
+      frame !== null && frame.scale < EXPORT_SCALE / 10,
+      shaft,
+    ]).toStrictEqual([true, expect.closeTo(0.88, 6)]);
+  });
+
+  it("leaves a picture saved at the export scale as it was, its corner the marks' origin", () => {
+    const marks = farApart(100);
+    const frame = exportFrame(marks, measure);
+
+    expect(frame === null ? [] : framedMarks(marks, frame)).toStrictEqual([
+      {
+        color: "ink",
+        kind: "pen",
+        // The dot's edge, 1.5 out, rounds out to 2.
+        points: [{ x: 2 + EXPORT_PADDING, y: 2 + EXPORT_PADDING }],
+        width: 3,
+      },
+      {
+        at: { x: 202 + EXPORT_PADDING, y: 27 + EXPORT_PADDING },
+        color: "red",
+        kind: "text",
+        size: 20,
+        text: "far",
+      },
+    ]);
   });
 });
 

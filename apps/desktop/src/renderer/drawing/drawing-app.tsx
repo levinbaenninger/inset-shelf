@@ -1,3 +1,4 @@
+import { cn } from "@inset/ui/lib/utils";
 import type {
   DrawingImage,
   DrawingOnShelf,
@@ -8,7 +9,15 @@ import { drawingTitle } from "@shared/drawing-scene";
 import type { Pin } from "@shared/shelf";
 import { keyText } from "@shared/shortcut";
 import type { TutorialAction, TutorialView } from "@shared/tutorial";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { SetStateAction } from "react";
 
 import {
   AlertDialog,
@@ -30,6 +39,16 @@ import { usePushedView } from "@/shared/use-pushed-view";
 import { WindowHeader, WindowTitle } from "@/shared/window-header";
 import { PageHints } from "@/tutorial/hint-layer";
 
+import {
+  fitTo,
+  HOME,
+  rebase,
+  resetZoom,
+  viewOf,
+  ZOOM_STEP,
+  zoomAt,
+} from "./camera";
+import type { Camera, Layout } from "./camera";
 import { Page } from "./page";
 import type { PageImage } from "./page";
 import { nudgeStep, pinIndexOf, pinMarkIndex, pinsOf } from "./pins";
@@ -47,6 +66,8 @@ import {
   removeMarks,
   restyle,
   shownStyle,
+  steppedTextSize,
+  stepTextSize,
   withDraft,
   withText,
 } from "./selection";
@@ -58,8 +79,13 @@ import {
   clearMarks,
   commit,
   EXPORT_SCALE,
+  isOnImage,
+  PLAIN_VIEW,
   redo,
+  boxUnion,
+  sketchBounds,
   TEXT_SIZE,
+  toDrawing,
   undo,
 } from "./sketch";
 import type {
@@ -68,10 +94,11 @@ import type {
   Mark,
   PinMark,
   Point,
+  Size,
   Stroke,
   Tool,
 } from "./sketch";
-import { Toolbar } from "./toolbar";
+import { KEEPS_SELECTION, OVERLAY, Toolbar, ZoomControl } from "./toolbar";
 import { useDark, useDrawingKeys } from "./use-drawing-keys";
 
 const api = drawingBridge();
@@ -133,20 +160,14 @@ const exportMarks = async (
   dark: boolean
 ): Promise<Saved | null> => {
   if (image === null) {
-    // The frame comes with the picture, measured once the font has loaded, so the pins land where the text pushed the edges.
+    // The marks come with the picture as it draws them, its corner their origin, measured once the font has loaded: kept, they and the pins open again as the picture has them.
     const exported = await exportPng(marks, dark);
 
     if (exported === null) {
       return null;
     }
 
-    // The picture's corner becomes the drawing's, so the marks kept and the pins open again where the picture has them.
-    const { origin } = exported.frame;
-
-    const placed = moveMarks(marks, new Set(marks.keys()), {
-      x: -origin.x,
-      y: -origin.y,
-    });
+    const placed = exported.marks;
 
     return {
       marks: placed.filter(isDrawn),
@@ -255,6 +276,12 @@ const firstTool = (opened: DrawingOpened): Tool => {
   return opened.marks.some(isDrawn) ? "select" : "pen";
 };
 
+/** How far from the window's edges ⇧1 keeps what it fits, clear of the toolbar. */
+const FIT_PADDING = 64;
+
+/** The narrowest page with room for the zoom buttons at the bottom left, beside the centred toolbar at its widest (725 px: three saved colours, and both the stroke and the text size buttons). */
+const ZOOM_BESIDE_TOOLBAR_MIN = 1040;
+
 /** How long the page says why New Drawing or Annotate brought it forward instead. */
 const REFUSED_MS = 4000;
 
@@ -272,7 +299,7 @@ const pinHint = (selectedPin: number | null, pinCount: number): string =>
     ? `Click to place pin ${pinCount + 1}`
     : `Pin ${selectedPin + 1}: drag or use the arrow keys to move, ${keyText("Backspace", isMac)} removes it`;
 
-/** The pill over the page: the page's notice, otherwise the Pin tool's hint. */
+/** The pill over the page: the page's notice, otherwise the Pin tool's hint; it wraps rather than run under the zoom buttons beside it. */
 const PagePill = ({
   hint,
   notice,
@@ -284,7 +311,7 @@ const PagePill = ({
 
   return text === null ? null : (
     <p
-      className="bg-foreground/85 text-background pointer-events-none absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full px-3 py-1 text-xs whitespace-nowrap shadow-sm"
+      className="bg-foreground/85 text-background col-start-2 rounded-full px-3 py-1 text-center text-xs text-balance shadow-sm"
       role={notice === null ? undefined : "status"}
     >
       {text}
@@ -341,14 +368,24 @@ const Editor = ({
   const pageRef = useRef<HTMLElement>(null);
   // The page and its toolbar: focus may move between them and keep the selection, so the toolbar restyles it from the keyboard too.
   const areaRef = useRef<HTMLDivElement>(null);
-  // The step a held arrow key last made, so its repeats move the selection within that step.
-  const nudged = useRef<History | null>(null);
+
+  // The step a held arrow or size key last made, the key and what it changed, so its repeats change the same selection within that step.
+  const heldStep = useRef<{
+    readonly history: History;
+    readonly key: string;
+    readonly selection: Selection;
+  } | null>(null);
+
   // Removing a focused field can also blur it; its words must only be added once.
   const textOpen = useRef(false);
 
-  /** Picks marks; a selection takes focus to the page, so its keys reach it. */
+  /** Picks marks; a selection takes focus to the page, so its keys reach it. The same marks picked again keep the selection as it was, so a key held under it still changes the same step. */
   const select = (next: Selection): void => {
-    setSelection(next);
+    setSelection((now) =>
+      now.size === next.size && [...next].every((index) => now.has(index))
+        ? now
+        : next
+    );
 
     if (next.size > 0) {
       pageRef.current?.focus({ preventScroll: true });
@@ -358,7 +395,7 @@ const Editor = ({
   // The custom colour picker, or a saved colour's menu, has focus while it is open; the selection it colours stays.
   const overlayOpen = useRef(false);
 
-  // Focus leaving the page and its toolbar, or the window, lets go of the selection, so digits and ⌫ typed elsewhere never touch it.
+  // Focus leaving the page, its toolbar and its pickers, or the window, lets go of the selection, so digits and ⌫ typed elsewhere never touch it.
   useEffect(() => {
     const area = areaRef.current;
 
@@ -368,27 +405,56 @@ const Editor = ({
       }
     };
 
+    // The stroke and text size pickers float outside the area, and the selection they restyle stays.
+    const keeps = (node: EventTarget | null): boolean =>
+      node instanceof Element &&
+      (area?.contains(node) === true || node.closest(KEEPS_SELECTION) !== null);
+
+    // A control a lock disables under focus sends it nowhere, which is no leaving.
+    const disabled = (node: EventTarget | null): boolean =>
+      node instanceof Element && node.matches(":disabled");
+
     const onFocusOut = (event: FocusEvent): void => {
       const to = event.relatedTarget;
 
-      if (!(to instanceof Node && area?.contains(to) === true)) {
+      if (
+        keeps(event.target) &&
+        !keeps(to) &&
+        !(to === null && disabled(event.target))
+      ) {
         letGo();
       }
     };
 
     window.addEventListener("blur", letGo);
-    area?.addEventListener("focusout", onFocusOut);
+    document.addEventListener("focusout", onFocusOut);
 
     return () => {
       window.removeEventListener("blur", letGo);
-      area?.removeEventListener("focusout", onFocusOut);
+      document.removeEventListener("focusout", onFocusOut);
     };
   }, [areaRef]);
   // Marks on a picture stand out in red; a blank page starts in ink.
   const [color, setColor] = useState<Ink>(image === null ? "ink" : "red");
-  const [stroke, setStroke] = useState<Stroke>("thin");
-  // Screen pixels per drawing unit, as the page shows it: restyled marks get the size new ones would.
-  const [scale, setScale] = useState(1);
+  const [stroke, setStroke] = useState<Stroke>("bold");
+  const [size, setSize] = useState<Size>("m");
+
+  // The page's size and base view (the image's fit, or 100%), as the page last measured them.
+  const [layout, setLayout] = useState<Layout>(() => ({
+    base: PLAIN_VIEW,
+    height: window.innerHeight,
+    width: window.innerWidth,
+  }));
+
+  // Where the window looks at the drawing: panned and zoomed over the base view, never saved or undone.
+  const [camera, setCamera] = useState<Camera>(HOME);
+  // Space held: a drag pans.
+  const [hand, setHand] = useState(false);
+  // Screen pixels per drawing unit at the base view: restyled marks get the size new ones would, however far it is zoomed.
+  const { scale } = layout.base;
+  const view = viewOf(layout.base, camera);
+  const middle = { x: layout.width / 2, y: layout.height / 2 };
+  const zoomBesideToolbar = layout.width >= ZOOM_BESIDE_TOOLBAR_MIN;
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -413,7 +479,7 @@ const Editor = ({
         };
 
   // The marks and the selection as the gesture shows them; a gesture that shows counts and is saved before it is let go (red-team round 8).
-  const shown = gestureMarks(marks, selection, gesture, bounds);
+  const shown = gestureMarks(marks, selection, gesture, measureText, bounds);
 
   const shownSelection = gestureSelection(
     marks,
@@ -439,6 +505,34 @@ const Editor = ({
     }
   };
 
+  /**
+   * A held key's change: its repeats amend the step its first press made,
+   * so one Undo takes the whole hold back. Another key, or another
+   * selection under it, starts a new step.
+   */
+  const changeHeld = (
+    next: readonly Mark[],
+    key: string,
+    held: boolean
+  ): void => {
+    if (next === marks) {
+      return;
+    }
+
+    const step = heldStep.current;
+
+    const after =
+      held &&
+      step?.history === history &&
+      step.key === key &&
+      step.selection === selection
+        ? amend(history, next)
+        : commit(history, next);
+
+    heldStep.current = { history: after, key, selection };
+    setHistory(after);
+  };
+
   // A lock ends a gesture where it is, as letting go would: the marks then stay as they are until it lifts.
   if (locked && gesture !== null) {
     setGesture(null);
@@ -446,6 +540,33 @@ const Editor = ({
   }
 
   /** P toggles the Pin tool; any other key picks its tool. Only Select and Pin keep what is selected. */
+  /**
+   * A toolbar button clicked with the pointer gives focus back to the page,
+   * so Space pans rather than pressing it again. A key's click has no
+   * detail: a button reached with Tab keeps focus. Swatches never take
+   * focus, so open words keep theirs. It runs before the click does, so a
+   * picker the click opens never sees focus leave it.
+   */
+  useEffect(() => {
+    const giveKeysBack = (event: globalThis.MouseEvent): void => {
+      const focused = document.activeElement;
+
+      if (
+        event.detail > 0 &&
+        focused instanceof HTMLButtonElement &&
+        focused.closest('[role="toolbar"]') !== null
+      ) {
+        pageRef.current?.focus({ preventScroll: true });
+      }
+    };
+
+    document.addEventListener("click", giveKeysBack, true);
+
+    return () => {
+      document.removeEventListener("click", giveKeysBack, true);
+    };
+  }, [pageRef]);
+
   const pickTool = (next: Tool): void => {
     const picked = next === "pin" && tool === "pin" ? lastTool : next;
 
@@ -474,6 +595,47 @@ const Editor = ({
     setProblem(null);
     setProblem(await saveDrawing(copy, forQuit, list, image, dark));
     setSaving(false);
+  };
+
+  // The layout the camera was last placed over, so a new fit keeps the zoomed view where it was.
+  const placedOver = useRef(layout);
+
+  const onLayout = useCallback(
+    (next: Layout) => {
+      const before = placedOver.current;
+
+      placedOver.current = next;
+      setLayout(next);
+      setCamera((now) => rebase(now, before, next));
+    },
+    [setCamera]
+  );
+
+  /**
+   * Moves the view, unless a gesture is held: the gesture maps the pointer
+   * through the view, so moved under it, what it holds would jump. Drag-pan
+   * is no gesture: it moves by the pointer's own steps, so it still pans.
+   */
+  const steer = (update: SetStateAction<Camera>): void => {
+    if (gesture === null) {
+      setCamera(update);
+    }
+  };
+
+  const zoomBy = (factor: number): void => {
+    steer((now) => zoomAt(layout.base, now, middle, factor));
+  };
+
+  /** ⇧1: everything drawn, and the image, in the middle of the window; 100% when there is nothing. */
+  const zoomToFit = (): void => {
+    const drawn = sketchBounds(marks, measureText);
+
+    const content =
+      bounds === undefined ? drawn : boxUnion(drawn, { ...bounds, x: 0, y: 0 });
+
+    steer(
+      content === null ? HOME : fitTo(layout.base, content, layout, FIT_PADDING)
+    );
   };
 
   const addPin = (at: Point): void => {
@@ -555,8 +717,24 @@ const Editor = ({
     return after;
   };
 
-  /** An ink or a stroke picked: the words being typed or the selection take it, and so does the next mark. */
+  /** An ink, stroke or text size picked: the words being typed or the selection take it, and so does the next mark of its kind. Nothing while the marks are locked. */
   const applyStyle = (style: Style): void => {
+    if (locked) {
+      return;
+    }
+
+    if (style.color !== undefined) {
+      setColor(style.color);
+    }
+
+    if (style.stroke !== undefined) {
+      setStroke(style.stroke);
+    }
+
+    if (style.size !== undefined) {
+      setSize(style.size);
+    }
+
     if (text === null) {
       change(restyle(marks, selection, style, scale));
     } else {
@@ -564,15 +742,14 @@ const Editor = ({
         ...text,
         color: style.color ?? text.color,
         size:
-          style.stroke === undefined
-            ? text.size
-            : TEXT_SIZE[style.stroke] / scale,
+          style.size === undefined ? text.size : TEXT_SIZE[style.size] / scale,
       });
     }
   };
 
-  const style = shownStyle(shown, shownSelection, text, scale, {
+  const style = shownStyle(shown, shownSelection, text, scale, tool, {
     color,
+    size,
     stroke,
   });
 
@@ -664,9 +841,9 @@ const Editor = ({
     [setRefused]
   );
 
-  // The menu bar's Undo, Redo and Duplicate (⌘D, which the menu takes for Description) arrive here instead of as keys.
+  // The menu bar's Undo, Redo and Duplicate (⌘D, which the menu takes for Description) arrive here instead of as keys; a picker or menu in the toolbar keeps them, as it keeps the keys.
   const menuEdit = useEffectEvent((kind: "undo" | "redo" | "duplicate") => {
-    if (locked) {
+    if (locked || document.activeElement?.closest(OVERLAY) instanceof Element) {
       return;
     }
 
@@ -687,15 +864,24 @@ const Editor = ({
 
   useDrawingKeys({
     dropPin: () => {
-      const center =
-        bounds === undefined
-          ? { x: window.innerWidth / 2, y: window.innerHeight / 2 }
-          : { x: bounds.width / 2, y: bounds.height / 2 };
+      const pointer = pointerRef.current;
 
-      addPin(pointerRef.current ?? center);
+      if (bounds === undefined) {
+        addPin(toDrawing(view, pointer ?? middle));
+      } else {
+        // Under the pointer when it is on the image; in the image's middle when it is off it or off the page.
+        const at = pointer === null ? null : toDrawing(view, pointer);
+
+        addPin(
+          at !== null && isOnImage(bounds, at)
+            ? at
+            : { x: bounds.width / 2, y: bounds.height / 2 }
+        );
+      }
     },
     duplicate,
     enabled: !locked,
+    hand: setHand,
     nudge: (dx, dy, held) => {
       if (selection.size === 0) {
         return false;
@@ -710,25 +896,11 @@ const Editor = ({
         ? nudgeStep(1, image?.pixelsPerDip ?? EXPORT_SCALE)
         : 1;
 
-      const moved = moveMarks(
-        marks,
-        selection,
-        { x: dx * step, y: dy * step },
-        bounds
+      changeHeld(
+        moveMarks(marks, selection, { x: dx * step, y: dy * step }, bounds),
+        `nudge ${dx} ${dy}`,
+        held
       );
-
-      if (moved === marks) {
-        return true;
-      }
-
-      // One Undo puts the selection back where the held key started it.
-      const next =
-        held && nudged.current === history
-          ? amend(history, moved)
-          : commit(history, moved);
-
-      nudged.current = next;
-      setHistory(next);
 
       return true;
     },
@@ -753,8 +925,34 @@ const Editor = ({
         select(new Set([at]));
       }
     },
+    textSize: (key, held) => {
+      if (text !== null) {
+        setText({ ...text, size: steppedTextSize(text.size, key) });
+
+        return true;
+      }
+
+      if (![...selection].some((index) => marks[index]?.kind === "text")) {
+        return false;
+      }
+
+      changeHeld(stepTextSize(marks, selection, key), key, held);
+
+      return true;
+    },
     undo: () => {
       historyStep("undo");
+    },
+    view: (key) => {
+      if (key === "zoomIn") {
+        zoomBy(ZOOM_STEP);
+      } else if (key === "zoomOut") {
+        zoomBy(1 / ZOOM_STEP);
+      } else if (key === "resetZoom") {
+        steer((now) => resetZoom(now, middle));
+      } else {
+        zoomToFit();
+      }
     },
   });
 
@@ -789,20 +987,23 @@ const Editor = ({
           tabIndex={-1}
         >
           <Page
+            camera={camera}
             color={color}
             dark={dark}
             gesture={gesture}
+            hand={hand}
             image={pageImage(image)}
             locked={locked}
             marks={shown}
             onAddPin={addPin}
+            onCamera={steer}
             onCloseText={(keep, blurred) => {
               closeText(keep, blurred);
             }}
             onGesture={setGesture}
+            onLayout={onLayout}
             onOpenText={openText}
             onRelease={release}
-            onScale={setScale}
             onSelect={select}
             onSubmitText={() => {
               void save(false, closeText(true).present);
@@ -814,15 +1015,41 @@ const Editor = ({
             }}
             pointerRef={pointerRef}
             selection={shownSelection}
+            size={size}
             stroke={stroke}
             text={text}
             tool={tool}
           />
         </section>
-        <PagePill
-          hint={tool === "pin" ? pinHint(selectedPin, pins.length) : null}
-          notice={pageNotice(quitting, refused !== null)}
-        />
+        {/* The pill in the middle of the page's top; the zoom buttons bottom-left as in Excalidraw, or in the top-right corner when the window is too narrow for them beside the toolbar. They are one element either way, so a resize across keeps their focus. */}
+        <div className="pointer-events-none absolute inset-x-3 top-3 grid grid-cols-[1fr_auto_1fr] items-start gap-2">
+          <PagePill
+            hint={tool === "pin" ? pinHint(selectedPin, pins.length) : null}
+            notice={pageNotice(quitting, refused !== null)}
+          />
+          <div
+            className={cn(
+              "pointer-events-auto",
+              zoomBesideToolbar
+                ? "fixed bottom-3 left-3"
+                : "col-start-3 justify-self-end"
+            )}
+          >
+            <ZoomControl
+              onReset={() => {
+                steer((now) => resetZoom(now, middle));
+              }}
+              onZoomIn={() => {
+                zoomBy(ZOOM_STEP);
+              }}
+              onZoomOut={() => {
+                zoomBy(1 / ZOOM_STEP);
+              }}
+              percent={Math.round(view.scale * 100)}
+              tipSide={zoomBesideToolbar ? "top" : "bottom"}
+            />
+          </div>
+        </div>
         <div className="absolute bottom-3 left-1/2 -translate-x-1/2">
           <Toolbar
             canClear={marks.length > 0}
@@ -837,7 +1064,6 @@ const Editor = ({
               setSelection(NOTHING);
             }}
             onColor={(next) => {
-              setColor(next);
               applyStyle({ color: next });
             }}
             onCopyAndSave={() => {
@@ -856,14 +1082,17 @@ const Editor = ({
             onSave={() => {
               void save(false, toSave);
             }}
+            onSize={(next) => {
+              applyStyle({ size: next });
+            }}
             onStroke={(next) => {
-              setStroke(next);
               applyStyle({ stroke: next });
             }}
             onTool={pickTool}
             onUndo={() => {
               historyStep("undo");
             }}
+            size={style.size}
             stroke={style.stroke}
             tool={tool}
           />

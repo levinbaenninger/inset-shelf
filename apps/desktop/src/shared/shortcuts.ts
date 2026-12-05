@@ -192,6 +192,24 @@ export const shortcutSheet = (
         },
         { keys: [DRAWING_TOOL_KEYS.text], label: "Text" },
         {
+          keys: [k("Shift+CommandOrControl+<"), k("Shift+CommandOrControl+>")],
+          label: "Shrink, grow the selected text",
+        },
+        {
+          keys: [mac ? "Space-drag" : "Space+drag", "Scroll"],
+          label: "Move around the page",
+        },
+        {
+          keys: ["Pinch", mac ? "⌘-scroll" : "Ctrl+scroll"],
+          label: "Zoom at the pointer",
+        },
+        {
+          keys: [k("CommandOrControl+Plus"), k("CommandOrControl+-")],
+          label: "Zoom in, out",
+        },
+        { keys: [k("CommandOrControl+0")], label: "Reset the zoom" },
+        { keys: [k("Shift+1")], label: "Zoom to fit everything drawn" },
+        {
           keys: [k("CommandOrControl+Z"), mac ? "⇧⌘Z" : "Ctrl+Y"],
           label: "Undo, redo",
         },
