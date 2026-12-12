@@ -156,7 +156,7 @@ export const SiteHeader = () => {
                   )
                 )}
               </ul>
-              <DownloadButtons />
+              <DownloadButtons stacked />
             </nav>
           </SheetContent>
         </Sheet>
