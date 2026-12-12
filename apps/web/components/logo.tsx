@@ -1,6 +1,6 @@
 import { cn } from "@inset/ui/lib/utils";
 
-// The Inset mark, the original brand mark (brand/inset/inset-mark.svg): a frame open at its bottom-right corner, with
+// The Inset mark, the original brand mark (also public/brand/inset-mark.svg): a frame open at its bottom-right corner, with
 // a rounded square set into it. Drawn inline so no page preloads it.
 export const InsetMark = ({ className }: { className?: string }) => (
   <svg

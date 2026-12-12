@@ -156,14 +156,15 @@ const BrowserWindow = () => (
   </div>
 );
 
-// A GitHub issue with one sentence selected, Quick Capture open on it, and the shelf open over the browser's right
+// A GitHub issue with one sentence selected, Quick Capture open on it (zoomed to 90%, so its offsets are in its own
+// zoomed pixels), and the shelf open over the browser's right
 // edge with that sentence saved: true app scale (the shelf is 360 points wide), zoomed down on smaller screens. Only the shelf is live.
 export const HeroScene = () => (
   <div className="relative h-[640px] w-[1120px] shrink-0 [zoom:0.84] sm:[zoom:0.8] lg:[zoom:0.86] xl:[zoom:1]">
     <BrowserWindow />
     <div aria-hidden="true">
       <QuickCaptureWindow
-        className="absolute top-[404px] left-[330px] hidden sm:flex"
+        className="absolute top-[428px] left-[367px] hidden [zoom:0.9] sm:flex"
         section="Upload bug"
         quote={SELECTION}
         source={{ service: "github", label: "GitHub · inset/shelf #482" }}

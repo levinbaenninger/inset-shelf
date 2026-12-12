@@ -8,7 +8,7 @@ const POINTS = [
   },
   {
     title: "Pictures go in the same note",
-    line: "Take a screenshot, paste an image or start a drawing. It waits as a thumbnail beside your words; click it to draw on it or drop numbered pins.",
+    line: "Take a screenshot, paste an image or start a drawing. It waits as a thumbnail above your words; click it to draw on it or drop numbered pins.",
   },
   {
     title: "Details only when you want them",
@@ -35,7 +35,7 @@ export const QuickCapture = () => (
     <div className="mt-14 grid items-center gap-10 md:mt-16 lg:grid-cols-12 lg:gap-8">
       <figure className="bg-tile flex items-center justify-center overflow-hidden rounded-[24px] py-10 sm:h-[440px] sm:py-0 lg:col-span-7">
         <figcaption className="sr-only">{LABEL}</figcaption>
-        <div aria-hidden="true" className="max-sm:[zoom:0.8]">
+        <div aria-hidden="true" className="max-sm:[zoom:0.68]">
           <QuickCaptureWindow
             section="Sign-in"
             quote='<Button size="sm" className="w-full">Continue with email</Button>'
