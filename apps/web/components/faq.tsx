@@ -19,11 +19,11 @@ const QUESTIONS = [
   },
   {
     q: "How does the download update?",
-    a: "The Mac builds and the Windows installer check for a newer build at launch and every four hours. The portable Windows zip does not update itself.",
+    a: "The Mac builds and the Windows installer check for a newer version when they start and every hour after. Nothing is downloaded or installed until you choose to. The portable Windows zip does not check.",
   },
   {
     q: "Where does the shelf keep my items?",
-    a: "On your computer, in one file called shelf.json, with images and files in a folder beside it.",
+    a: "On your computer, in one file called shelf.json, with images and files in a folder beside it. There is no account and no tracking, and the app uploads nothing from your shelf.",
   },
   {
     q: "How much does Inset Shelf cost?",

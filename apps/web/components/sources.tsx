@@ -161,7 +161,7 @@ const TILES = [
   },
   {
     title: "Chats open where they were",
-    line: "On a Mac, a ChatGPT thread, a Claude chat and a Notion page open right where you left them.",
+    line: "A ChatGPT thread, a Claude chat or Claude Code session and a Notion page open again in their desktop apps.",
     item: {
       text: "Ask why the retry flag hides the failure",
       source: {
@@ -185,7 +185,7 @@ const TILES = [
   },
   {
     title: "Apps come to the front",
-    line: "Figma, Slack and Linear come to the front, and other items open the page they came from.",
+    line: "On a Mac, Figma, Slack and Linear come to the front. Other items open the page they came from.",
     item: {
       text: "Login screen: three things to fix before the demo",
       source: { service: "figma", label: "Figma · Sign-in flow", active: true },
@@ -225,10 +225,14 @@ export const Sources = () => (
       eyebrow="Source lines"
       href="/docs/sources"
       title="Every item knows where it came from."
-      lead="The line under each item names its app, window and page. Pages from these sites get their own name, and the address comes from your browser."
+      lead="The line under each item names the app, window or page it came from, and a click takes you back. The page's address comes from your browser."
     />
     <div className="-mx-5 mt-14 grid gap-3 md:-mx-10 md:mt-16">
-      <Loop marks={PAGES} direction="left" label="Pages the shelf names" />
+      <Loop
+        marks={PAGES}
+        direction="left"
+        label="Apps and sites the shelf takes you back to"
+      />
       <Loop
         marks={BROWSERS}
         direction="right"

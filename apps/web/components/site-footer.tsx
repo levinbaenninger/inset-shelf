@@ -41,8 +41,8 @@ export const SiteFooter = () => (
       <div className="flex max-w-[34ch] flex-col items-start gap-4">
         <Logo />
         <p className="text-muted-foreground text-[15px]">
-          A side window for what you mean to come back to, beside the window you
-          work in.
+          Short-term working memory, beside the window you work in. Park the
+          thought, keep working.
         </p>
       </div>
       <div className="grid grid-cols-2 gap-x-8 gap-y-10 sm:grid-cols-4 md:gap-x-16">

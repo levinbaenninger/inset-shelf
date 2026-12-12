@@ -1,5 +1,7 @@
 import {
   AppWindowIcon,
+  Attachment01Icon,
+  Camera01Icon,
   ArrowDown01Icon,
   ArrowUpRight01Icon,
   Calendar03Icon,
@@ -7,18 +9,19 @@ import {
   ChatGptIcon,
   CheckListIcon,
   ClaudeIcon,
-  Download01Icon,
   File01Icon,
   FigmaIcon,
   FilterHorizontalIcon,
   GithubIcon,
   Link01Icon,
   MoreHorizontalIcon,
-  PaintBrush01Icon,
-  PinIcon,
+  PenTool01Icon,
   PlusSignIcon,
   Search01Icon,
+  SidebarRightIcon,
+  TextAlignLeftIcon,
   Tick02Icon,
+  Unlink03Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { IconSvgElement } from "@hugeicons/react";
@@ -404,7 +407,7 @@ export const MenuSeparator = () => (
   <div className="bg-border -mx-1 my-1 h-px" />
 );
 
-// A screenshot of a sign-in form, the picture inside the drawn screenshot cards.
+// A screenshot of a sign-in form, the picture in the drawn Quick Capture windows and shelf rows.
 export const SignInShot = ({ className }: { className?: string }) => (
   <div
     className={cn(
@@ -424,59 +427,6 @@ export const SignInShot = ({ className }: { className?: string }) => (
         Continue
       </span>
     </div>
-  </div>
-);
-
-const CornerButton = ({
-  icon,
-  className,
-}: {
-  icon: IconSvgElement;
-  className: string;
-}) => (
-  <span
-    className={cn(
-      "absolute flex size-8 items-center justify-center rounded-full bg-white text-neutral-900 shadow-md",
-      className
-    )}
-  >
-    <Icon icon={icon} size={16} />
-  </span>
-);
-
-// The screenshot card beside the shelf (apps/desktop/src/renderer/screenshot), 280 points wide; under the pointer it
-// dims and blurs behind its actions.
-export const ScreenshotCard = ({
-  hover = false,
-  className,
-}: {
-  hover?: boolean;
-  className?: string;
-}) => (
-  <div
-    className={cn(
-      "app-ui light bg-muted ring-foreground/10 w-[280px] overflow-hidden rounded-2xl shadow-[0_18px_40px_-12px_rgb(0_0_0/0.3)] ring-1 ring-inset",
-      className
-    )}
-  >
-    <SignInShot className={cn("absolute inset-0", hover && "blur-xs")} />
-    {hover && (
-      <>
-        <div className="absolute inset-0 bg-black/35" />
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm font-medium text-neutral-900">
-          <span className="flex h-8 items-center rounded-full bg-white px-4 shadow-md">
-            Copy
-          </span>
-          <span className="flex h-8 items-center rounded-full bg-white px-4 shadow-md">
-            Add to Shelf
-          </span>
-        </div>
-        <CornerButton icon={Cancel01Icon} className="top-2.5 left-2.5" />
-        <CornerButton icon={PinIcon} className="top-2.5 right-2.5" />
-        <CornerButton icon={PaintBrush01Icon} className="bottom-2.5 left-2.5" />
-        <CornerButton icon={Download01Icon} className="right-2.5 bottom-2.5" />
-      </>
-    )}
   </div>
 );
 
@@ -536,4 +486,106 @@ export const PinMark = ({
       strokeWidth={1.6}
     />
   </svg>
+);
+
+// Quick Capture (apps/desktop/src/renderer/capture), 400 points wide: the section button, the quoted selection and
+// its source, the note's field with any waiting pictures above the words, a detail line, and the row of buttons
+// beside Save.
+export const QuickCaptureWindow = ({
+  section,
+  quote,
+  source,
+  picture = false,
+  note,
+  placeholder = false,
+  description,
+  className,
+}: {
+  section: string;
+  quote?: string;
+  source?: { service: Service; label: string };
+  /** A screenshot waits as a thumbnail inside the note's field. */
+  picture?: boolean;
+  note: string;
+  /** The note is still empty and shows its hint. */
+  placeholder?: boolean;
+  description?: string;
+  className?: string;
+}) => (
+  <div
+    className={cn(
+      "app-ui light bg-popover text-foreground flex w-[400px] flex-col gap-3 rounded-2xl p-3.5 shadow-[0_0_0_0.5px_rgb(0_0_0/0.2),0_24px_60px_-12px_rgb(0_0_0/0.3),0_8px_20px_-8px_rgb(0_0_0/0.14)]",
+      className
+    )}
+  >
+    <div className="text-muted-foreground flex items-center gap-1">
+      <span className="bg-foreground/[0.06] text-foreground flex h-7 items-center gap-1 rounded-md px-2 text-[13px] font-medium">
+        {section}
+        <Icon icon={ArrowDown01Icon} size={13} />
+      </span>
+      <span className="ml-auto flex size-7 items-center justify-center">
+        <Icon icon={Cancel01Icon} size={15} />
+      </span>
+      <span className="flex size-7 items-center justify-center">
+        <Icon icon={SidebarRightIcon} size={15} />
+      </span>
+    </div>
+    {quote !== undefined && (
+      <div className="text-muted-foreground flex items-start gap-3">
+        <p className="border-foreground/25 text-foreground/85 line-clamp-3 flex-1 border-l-2 pl-3 text-[13px] leading-[1.45]">
+          {quote}
+        </p>
+        <Icon icon={Unlink03Icon} size={14} className="mt-0.5" />
+      </div>
+    )}
+    {source !== undefined && (
+      <div className="text-muted-foreground flex items-center gap-2">
+        <SourceLine service={source.service} label={source.label} />
+        <Icon icon={Unlink03Icon} size={13} />
+      </div>
+    )}
+    <div className="border-input bg-foreground/[0.03] grid gap-2 rounded-xl border p-2.5">
+      {picture && (
+        <span className="h-[68px] w-[120px] overflow-hidden rounded-md border">
+          <SignInShot className="h-[136px] w-[240px] [zoom:0.5]" />
+        </span>
+      )}
+      <p
+        className={cn(
+          "text-[14px] leading-snug",
+          placeholder && "text-muted-foreground"
+        )}
+      >
+        {note}
+      </p>
+    </div>
+    {description !== undefined && (
+      <div className="text-muted-foreground flex items-center gap-2.5">
+        <Icon icon={TextAlignLeftIcon} size={15} />
+        <span className="border-input text-foreground flex h-8 flex-1 items-center rounded-lg border px-2.5 text-[13px] ring-3 ring-[oklch(0.708_0_0/0.4)]">
+          {description}
+        </span>
+        <Icon icon={Cancel01Icon} size={14} />
+      </div>
+    )}
+    <div className="text-muted-foreground flex items-center gap-3 pt-0.5">
+      {[
+        TextAlignLeftIcon,
+        CheckListIcon,
+        Calendar03Icon,
+        AppWindowIcon,
+        Attachment01Icon,
+        PenTool01Icon,
+        Camera01Icon,
+      ].map((icon, index) => (
+        <Icon key={index} icon={icon} size={15} />
+      ))}
+      <span className="bg-primary text-primary-foreground ml-auto flex h-8 items-center gap-2 rounded-lg pr-1.5 pl-3 text-[13px] font-medium">
+        Save
+        <span className="flex h-5 items-center rounded bg-white/20 px-1.5 text-[11px]">
+          ↩
+        </span>
+      </span>
+    </div>
+  </div>
 );

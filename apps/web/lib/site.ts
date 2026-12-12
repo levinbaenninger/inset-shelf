@@ -19,6 +19,7 @@ export const DOWNLOADS = {
 export const CONTACT_EMAIL = "levin@baenninger.me";
 
 export const NAV_LINKS = [
+  { href: "/#quick-capture", label: "Quick Capture" },
   { href: "/#capture", label: "Capture" },
   { href: "/#sources", label: "Sources" },
   { href: "/#details", label: "Details" },

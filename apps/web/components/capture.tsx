@@ -1,12 +1,10 @@
 import { cn } from "@inset/ui/lib/utils";
 
 import {
-  CheckCircle,
-  ScreenshotCard,
+  QuickCaptureWindow,
   SectionHeader,
   ShelfPanel,
   ShelfRow,
-  SignInShot,
   SourceLine,
 } from "./app-ui";
 import { DrawingTile } from "./drawing-tile";
@@ -61,28 +59,17 @@ const SelectedText = () => (
   </>
 );
 
-// The card under the pointer, and beside it the shelf's edge with the screenshot already added as an image.
+// Quick Capture open on a new screenshot, with the picture waiting above the note.
 const Screenshot = () => (
-  <>
-    <ScreenshotCard
-      hover
-      className="absolute top-16 left-5 h-[184px] sm:left-6"
+  <div className="absolute inset-0 flex items-center justify-center">
+    <QuickCaptureWindow
+      className="[zoom:0.85]"
+      section="Sign-in"
+      source={{ service: "link", label: "localhost:3000 · Sign in" }}
+      picture
+      note="The password field needs a show button"
     />
-    <ShelfPanel className="absolute top-8 left-[312px] w-[360px] sm:left-[318px]">
-      <div className="px-2 pb-2">
-        <SectionHeader name="Sign-in" current />
-        <ul>
-          <li className="border-primary bg-background/60 flex items-start gap-3 rounded-lg border px-3 py-2.5">
-            <CheckCircle className="mt-0.5" />
-            <span className="h-[72px] w-[120px] shrink-0 overflow-hidden rounded-md border">
-              <SignInShot className="h-[144px] w-[240px] [zoom:0.5]" />
-            </span>
-            <span className="text-sm font-medium">Screenshot</span>
-          </li>
-        </ul>
-      </div>
-    </ShelfPanel>
-  </>
+  </div>
 );
 
 const FileDrop = () => (
@@ -131,22 +118,22 @@ export const Capture = () => (
       eyebrow="How capture works"
       href="/docs/capture"
       title="Anything you find goes on the shelf."
-      lead="Selected text, a screenshot, a sketch with pins or a file. Each one takes a single step, and none of it asks you to fill anything in."
+      lead="Selected text, a screenshot, a sketch with pins or a file. Quick Capture asks for nothing beyond Save, and the rest can wait."
     />
     <div className="mt-14 grid gap-4 md:mt-16 lg:grid-cols-12">
       <Tile
         shrinkOnPhone
         className="lg:col-span-7"
         title="Selected text, with Shift twice"
-        line="Select text in any app and tap Shift twice. The shelf saves it with its app, window and page, and puts your clipboard back."
+        line="Select text in any app and tap Shift twice. Quick Capture opens with it and its app, window and page, and Return saves it."
       >
         <SelectedText />
       </Tile>
       <Tile
         shrinkOnPhone
         className="lg:col-span-5"
-        title="Screenshots, as you take them"
-        line="Take a screenshot as usual and a card appears beside the shelf. Copy it, or add it."
+        title="Screenshots, with a note"
+        line="Take one from Quick Capture, or turn on Show new screenshots and the ones you take open there, ready for a note."
       >
         <Screenshot />
       </Tile>

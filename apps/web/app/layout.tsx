@@ -22,7 +22,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: TITLE,
   description:
-    "Keep selected text, screenshots, and notes beside your active window on macOS and Windows. Jump back to the app or page where you found them.",
+    "Park the thought, keep working. Tap Shift twice to keep selected text, screenshots and notes with the app or page they came from, on macOS and Windows.",
   icons: { icon: { url: "/favicon.svg", type: "image/svg+xml" } },
   openGraph: {
     type: "website",

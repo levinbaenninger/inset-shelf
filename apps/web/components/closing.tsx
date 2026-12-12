@@ -8,8 +8,8 @@ export const Closing = () => (
         Try Inset Shelf beside your work.
       </h2>
       <p className="text-lead text-foreground/70 mt-5 max-w-[42ch]">
-        Free while it is tested. The Mac builds and the Windows installer update
-        themselves.
+        Free while it is tested. The app checks for updates and asks before it
+        installs one.
       </p>
       <DownloadButtons className="mt-8" />
     </SkyFrame>

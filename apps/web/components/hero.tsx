@@ -9,7 +9,7 @@ import { HeroScene } from "./hero-scene";
 import { SkyFrame } from "./sky-frame";
 
 const SCENE_LABEL =
-  "A GitHub issue in the browser with one sentence selected. The shelf is open over the browser's right edge with that sentence saved at the top, its source line reading GitHub, inset/shelf #482. Beside the shelf, a new screenshot card offers Copy and Add to Shelf. The shelf works: check its items off, or select text on this page and tap Shift twice to add it.";
+  "A GitHub issue in the browser with one sentence selected. Quick Capture is open over it with that sentence quoted, its source reading GitHub, inset/shelf #482, a short note and a Save button. The shelf is open over the browser's right edge with the sentence saved at the top. The shelf works: check its items off, or select text on this page and tap Shift twice to add it.";
 
 export const Hero = () => (
   <section aria-labelledby="hero-h" className="px-3 pt-3 sm:px-4 sm:pt-4">
@@ -32,11 +32,12 @@ export const Hero = () => (
             id="hero-h"
             className="text-display mt-6 max-w-[15ch] text-balance"
           >
-            Keep what you find, right where you work.
+            Park the thought. Keep working.
           </h1>
           <p className="text-lead text-foreground/70 mt-5 max-w-[44ch]">
-            Tap <ShiftKey /> twice on selected text, and Inset Shelf keeps it in
-            a small side window, with the page it came from.
+            Select text in any app and tap <ShiftKey /> twice. Quick Capture
+            keeps it with the page it came from, and Return puts it on a shelf
+            beside your work.
           </p>
           <DownloadButtons className="mt-8" />
         </div>

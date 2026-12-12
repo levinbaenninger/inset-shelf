@@ -1,6 +1,10 @@
 "use client";
 
-import { GithubIcon, Menu01Icon } from "@hugeicons/core-free-icons";
+import {
+  Cancel01Icon,
+  GithubIcon,
+  Menu01Icon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@inset/ui/components/button";
 import { cn } from "@inset/ui/lib/utils";
@@ -114,13 +118,27 @@ export const SiteHeader = () => {
               <HugeiconsIcon icon={Menu01Icon} className="size-5" />
             </Button>
           </SheetTrigger>
+          {/* Full width on a phone (the sheet's own data-[side=right] width would leave it at three quarters), and
+              its top row matches the unscrolled header's, so the close button sits where the menu button was. */}
           <SheetContent
             side="right"
-            className="w-full gap-0 overflow-y-auto pb-8 sm:max-w-sm"
+            showCloseButton={false}
+            className="gap-0 overflow-y-auto pb-8 data-[side=right]:w-full data-[side=right]:sm:max-w-sm"
           >
-            <SheetTitle className="flex h-16 items-center px-7">
+            <div className="mt-3 flex h-[72px] shrink-0 items-center justify-between px-7 sm:mt-4 sm:h-20">
+              <SheetTitle className="sr-only">Menu</SheetTitle>
               <Logo />
-            </SheetTitle>
+              <SheetClose asChild>
+                <Button
+                  variant="light"
+                  size="icon"
+                  className="size-10 rounded-[10px]"
+                  aria-label="Close menu"
+                >
+                  <HugeiconsIcon icon={Cancel01Icon} className="size-5" />
+                </Button>
+              </SheetClose>
+            </div>
             <nav aria-label="Menu" className="grid gap-8 px-7 pt-4">
               <ul className="grid">
                 {[...NAV_LINKS, { href: REPO_URL, label: "GitHub" }].map(
@@ -138,7 +156,7 @@ export const SiteHeader = () => {
                   )
                 )}
               </ul>
-              <DownloadButtons />
+              <DownloadButtons stacked />
             </nav>
           </SheetContent>
         </Sheet>
