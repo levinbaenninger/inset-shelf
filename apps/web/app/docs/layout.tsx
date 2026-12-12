@@ -11,7 +11,7 @@ const Layout = ({ children }: { children: ReactNode }) => (
     <DocsLayout
       tree={source.getPageTree()}
       nav={{
-        title: <Wordmark className="text-[19px] [&>svg]:size-[19px]" />,
+        title: <Wordmark className="h-6" />,
         url: "/",
       }}
       sidebar={{ footer: <DocsActions /> }}
