@@ -119,13 +119,13 @@ export const SiteHeader = () => {
             </Button>
           </SheetTrigger>
           {/* Full width on a phone (the sheet's own data-[side=right] width would leave it at three quarters), and
-              its top row matches the header's, so the close button sits where the menu button was. */}
+              its top row matches the unscrolled header's, so the close button sits where the menu button was. */}
           <SheetContent
             side="right"
             showCloseButton={false}
             className="gap-0 overflow-y-auto pb-8 data-[side=right]:w-full data-[side=right]:sm:max-w-sm"
           >
-            <div className="flex h-[72px] shrink-0 items-center justify-between px-7">
+            <div className="mt-3 flex h-[72px] shrink-0 items-center justify-between px-7 sm:mt-4 sm:h-20">
               <SheetTitle className="sr-only">Menu</SheetTitle>
               <Logo />
               <SheetClose asChild>
